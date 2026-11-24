@@ -68,7 +68,13 @@ android {
         "/META-INF/LICENSE*",
         "/META-INF/NOTICE*",
         "/META-INF/*.version",
-        "DebugProbesKt.bin"
+        "/META-INF/proguard/*",
+        "/META-INF/maven/**",
+        "/META-INF/gradle/**",
+        "/META-INF/INDEX.LIST",
+        "DebugProbesKt.bin",
+        "kotlin-tooling-metadata.json",
+        "okhttp3/internal/publicsuffix/NOTICE"
       )
     }
   }

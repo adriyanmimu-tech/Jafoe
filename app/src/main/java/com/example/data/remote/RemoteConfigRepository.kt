@@ -11,16 +11,16 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 data class RemoteAppConfig(
-    val appName: String = "Cinedor",
+    val appName: String = "CineDrop",
     val latestVersionCode: Int = BuildConfig.VERSION_CODE,
     val latestVersionName: String = BuildConfig.VERSION_NAME,
     val forceUpdate: Boolean = false,
     val updateTitle: String = "New Update Available",
-    val updateMessage: String = "A newer version of Cinedor is ready with improvements.",
+    val updateMessage: String = "A newer version of CineDrop is ready with improvements.",
     val updateUrl: String = "",
     val maintenanceMode: Boolean = false,
     val maintenanceTitle: String = "Server Maintenance",
-    val maintenanceMessage: String = "Cinedor is temporarily under maintenance. Please check back shortly.",
+    val maintenanceMessage: String = "CineDrop is temporarily under maintenance. Please check back shortly.",
     val noticeEnabled: Boolean = false,
     val noticeTitle: String = "Announcement",
     val noticeMessage: String = "",
@@ -64,7 +64,7 @@ class RemoteConfigRepository {
                 val request = Request.Builder()
                     .url(cacheBustedUrl)
                     .header("Accept", "application/json")
-                    .header("User-Agent", "Cinedor-Android/${BuildConfig.VERSION_NAME}")
+                    .header("User-Agent", "CineDrop-Android/${BuildConfig.VERSION_NAME}")
                     .cacheControl(CacheControl.FORCE_NETWORK)
                     .get()
                     .build()
@@ -126,7 +126,7 @@ class RemoteConfigRepository {
             else -> ""
         }
         return RemoteAppConfig(
-            appName = obj.optString("appName", "Cinedor").trim().ifBlank { "Cinedor" },
+            appName = obj.optString("appName", "CineDrop").trim().ifBlank { "CineDrop" },
             latestVersionCode = obj.optInt("latestVersionCode", BuildConfig.VERSION_CODE),
             latestVersionName = obj.optString("latestVersionName", BuildConfig.VERSION_NAME).trim()
                 .ifBlank { BuildConfig.VERSION_NAME },
@@ -135,7 +135,7 @@ class RemoteConfigRepository {
                 .ifBlank { "New Update Available" },
             updateMessage = obj.optString(
                 "updateMessage",
-                "A newer version of Cinedor is available."
+                "A newer version of CineDrop is available."
             ).trim(),
             updateUrl = sanitizeHttpsUrl(obj.optString("updateUrl", "")),
             maintenanceMode = obj.optBoolean("maintenanceMode", false),
@@ -143,7 +143,7 @@ class RemoteConfigRepository {
                 .ifBlank { "Server Maintenance" },
             maintenanceMessage = obj.optString(
                 "maintenanceMessage",
-                "Cinedor is temporarily under maintenance. Please check back shortly."
+                "CineDrop is temporarily under maintenance. Please check back shortly."
             ).trim(),
             noticeEnabled = obj.optBoolean("noticeEnabled", false),
             noticeTitle = obj.optString("noticeTitle", "Announcement").trim()

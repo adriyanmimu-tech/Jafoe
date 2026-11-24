@@ -1,4 +1,4 @@
-name: Build Cinedor APK
+name: Build CineDrop APK
 
 on:
   push:
@@ -73,7 +73,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
         run: |
           gradle :app:assembleDebug --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk Cinedor-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk CineDrop-debug.apk
 
       - name: Build Release APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
@@ -89,20 +89,20 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           gradle :app:assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk Cinedor-release.apk
+          cp app/build/outputs/apk/release/app-release.apk CineDrop-release.apk
 
       - name: Upload Debug APK
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Cinedor-debug-apk
-          path: Cinedor-debug.apk
+          name: CineDrop-debug-apk
+          path: CineDrop-debug.apk
           retention-days: 30
 
       - name: Upload Release APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Cinedor-release-apk
-          path: Cinedor-release.apk
+          name: CineDrop-release-apk
+          path: CineDrop-release.apk
           retention-days: 30

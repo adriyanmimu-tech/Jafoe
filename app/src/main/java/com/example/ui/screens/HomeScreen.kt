@@ -164,7 +164,8 @@ fun HomeScreen(
         if (successFeed == null) {
             emptyList()
         } else {
-            (successFeed.trendingItems + successFeed.sections.flatMap { it.items }).distinctBy { it.id }
+            (successFeed.trendingItems + successFeed.sections.flatMap { it.items })
+                .distinctBy { "${it.source.lowercase()}:${it.id}" }
         }
     }
     val trendingMovies = remember(allPool, selectedMovieSubTab, homeState.subTabMovies) {
@@ -367,7 +368,9 @@ fun HomeScreen(
                                 }
                             } else {
                                 val list = homeState.filteredItems.ifEmpty {
-                                    feed.sections.flatMap { it.items }.distinctBy { it.id }.take(24)
+                                    feed.sections.flatMap { it.items }
+                                        .distinctBy { "${it.source.lowercase()}:${it.id}" }
+                                        .take(24)
                                 }
                                 items(list.chunked(3)) { rowItems ->
                                     Row(
@@ -736,10 +739,12 @@ fun HomeScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.cinedor_logo),
-                        contentDescription = "Cinedor source switcher ($sourcePillLabel)",
+                        contentDescription = "CineDrop source switcher ($sourcePillLabel)",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .size(32.dp)
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
                     )
                     Box(
                         modifier = Modifier

@@ -64,7 +64,11 @@ class VideoDownloadManager(
         ) {
             return Result.failure(IllegalArgumentException("Only direct HTTP/HTTPS videos can be downloaded."))
         }
-        if (cleanUrl.contains(".m3u8", ignoreCase = true) || cleanUrl.contains(".mpd", ignoreCase = true)) {
+        if (stream.format.equals("HLS", ignoreCase = true) ||
+            stream.format.equals("DASH", ignoreCase = true) ||
+            cleanUrl.contains(".m3u8", ignoreCase = true) ||
+            cleanUrl.contains(".mpd", ignoreCase = true)
+        ) {
             return Result.failure(IllegalArgumentException("Live HLS/DASH streams cannot be saved directly. Choose an MP4 quality."))
         }
 

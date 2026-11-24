@@ -104,6 +104,20 @@ object CinePulseJsonParser {
 
         val detailPath = obj.firstNonBlank("detailPath", "url", "link", "slug", "href")
         val rawSource = obj.firstNonBlank("source", "provider", "site")
+        val lowerPath = detailPath.lowercase()
+        val looksLikeMlbdPath = lowerPath.contains("movielinkbd") ||
+            lowerPath.startsWith("/series/") ||
+            lowerPath.startsWith("/movie/") ||
+            lowerPath.startsWith("/movies/") ||
+            lowerPath.startsWith("/drama/") ||
+            lowerPath.startsWith("/anime/") ||
+            lowerPath.startsWith("/ott/") ||
+            lowerPath.contains("/series/mks_") ||
+            lowerPath.contains("/movie/mks_")
+        val looksLikeMlbdId = id.startsWith("mlbd", ignoreCase = true) ||
+            id.startsWith("mKs_", ignoreCase = true) ||
+            (id.contains("/") && !id.all(Char::isDigit)) ||
+            (!id.all(Char::isDigit) && id.contains("_") && !id.contains(" "))
         val source = when {
             rawSource.contains("movielink", ignoreCase = true) ||
                 rawSource.equals("mlbd", ignoreCase = true) -> "movielinkbd"
@@ -111,10 +125,9 @@ object CinePulseJsonParser {
                 rawSource.equals("mbox", ignoreCase = true) -> "moviebox"
             rawSource.isNotBlank() && !rawSource.equals("all", ignoreCase = true) -> rawSource.lowercase()
             defaultSource.equals("movielinkbd", ignoreCase = true) -> "movielinkbd"
-            detailPath.contains("movielinkbd", ignoreCase = true) ||
+            looksLikeMlbdPath ||
                 poster.contains("movielinkbd", ignoreCase = true) ||
-                id.startsWith("mlbd", ignoreCase = true) ||
-                (id.contains("/") && !id.all(Char::isDigit)) -> "movielinkbd"
+                looksLikeMlbdId -> "movielinkbd"
             else -> "moviebox"
         }
         val rawType = obj.firstNonBlank("subjectType", "type", "mediaType", "category", "contentType")
@@ -122,7 +135,17 @@ object CinePulseJsonParser {
             "1" -> MediaCategoryType.MOVIE
             "2" -> MediaCategoryType.SERIES
             "6" -> MediaCategoryType.SHORT
-            else -> MediaCategoryType.fromRaw(rawType.ifBlank { obj.firstNonBlank("genre", "genres") })
+            else -> {
+                val pathHint = when {
+                    lowerPath.contains("/series/") || lowerPath.contains("/tv/") || lowerPath.contains("/show/") -> "series"
+                    lowerPath.contains("/anime/") -> "anime"
+                    lowerPath.contains("/drama/") -> "drama"
+                    else -> ""
+                }
+                MediaCategoryType.fromRaw(
+                    rawType.ifBlank { pathHint }.ifBlank { obj.firstNonBlank("genre", "genres") }
+                )
+            }
         }
 
         val ratingRaw = obj.firstNonBlank("imdbRatingValue", "rating", "score", "imdb", "voteAverage")
@@ -256,7 +279,11 @@ object CinePulseJsonParser {
         return result
     }
 
-    fun parseHomeFeed(jsonString: String, safeMode: Boolean): HomeFeed {
+    fun parseHomeFeed(
+        jsonString: String,
+        safeMode: Boolean,
+        defaultSource: String = "moviebox"
+    ): HomeFeed {
         val banners = mutableListOf<MediaItem>()
         val sections = mutableListOf<HomeSection>()
         val sports = mutableListOf<SportsMatch>()
@@ -390,11 +417,16 @@ object CinePulseJsonParser {
         val hasDualBlocks = dataNode.has("moviebox") || dataNode.has("movielinkbd") ||
             dataNode.has("mlbd") || root.has("moviebox") || root.has("movielinkbd") || root.has("mlbd")
 
+        val normalizedDefault = if (defaultSource.equals("movielinkbd", ignoreCase = true)) {
+            "movielinkbd"
+        } else {
+            "moviebox"
+        }
         if (!hasDualBlocks) {
-            extractFromBlock(dataNode, "moviebox")
+            extractFromBlock(dataNode, normalizedDefault)
         } else {
             // Still collect any top-level banners/sections/sports present alongside dual blocks
-            extractFromBlock(dataNode, "moviebox")
+            extractFromBlock(dataNode, normalizedDefault)
         }
 
         listOf(
@@ -417,7 +449,7 @@ object CinePulseJsonParser {
 
         // If banners empty, promote top 5 backdrop/poster items from first section
         val finalBanners = if (banners.isNotEmpty()) {
-            banners.distinctBy { it.title.lowercase() }.take(8)
+            banners.distinctBy { "${it.source.lowercase()}:${it.id.ifBlank { it.title.lowercase() }}" }.take(10)
         } else {
             sections.firstOrNull()?.items?.take(6).orEmpty()
         }
@@ -639,7 +671,7 @@ object CinePulseJsonParser {
             for (i in 0 until arr.length()) {
                 val rawObj = arr.optJSONObject(i) ?: continue
                 val obj = rawObj.optJSONObject("subject") ?: rawObj
-                val title = obj.firstNonBlank("title", "name", "subjectTitle").ifBlank { "Cinedor Reel" }
+                val title = obj.firstNonBlank("title", "name", "subjectTitle").ifBlank { "CineDrop Reel" }
                 val rawVideoUrl = obj.firstNonBlank(
                     "proxyUrl", "videoUrl", "playUrl", "streamUrl", "mp4", "url", "video", "trailerUrl", "mediaUrl"
                 ).ifBlank {
@@ -882,11 +914,29 @@ object CinePulseJsonParser {
             ?: data
 
         val parsedItem = parseMediaItem(subject, fallbackItem.source)?.let { p ->
+            val resolvedSource = if (fallbackItem.source.equals("movielinkbd", ignoreCase = true)) {
+                "movielinkbd"
+            } else {
+                p.source.ifBlank { fallbackItem.source }
+            }
+            val resolvedDetailPath = p.detailPath.ifBlank { fallbackItem.detailPath }
+            val resolvedType = if (
+                p.mediaType == MediaCategoryType.MOVIE &&
+                fallbackItem.mediaType != MediaCategoryType.MOVIE &&
+                subject.firstNonBlank("subjectType", "type", "mediaType").isBlank()
+            ) {
+                fallbackItem.mediaType
+            } else {
+                p.mediaType
+            }
             p.copy(
                 id = p.id.ifBlank { fallbackItem.id },
                 title = p.title.ifBlank { fallbackItem.title },
                 posterUrl = p.posterUrl.ifBlank { fallbackItem.posterUrl },
                 backdropUrl = p.backdropUrl.ifBlank { fallbackItem.backdropUrl.ifBlank { p.posterUrl } },
+                mediaType = resolvedType,
+                source = resolvedSource,
+                detailPath = resolvedDetailPath,
                 rating = p.rating.ifBlank { fallbackItem.rating },
                 year = p.year.ifBlank { fallbackItem.year },
                 languageBadge = p.languageBadge.ifBlank { fallbackItem.languageBadge }
@@ -958,6 +1008,51 @@ object CinePulseJsonParser {
             }
         }
 
+        // Support seasons / episodesBySeason returned as a JSONObject map (e.g. {"1": [...], "Season 2": [...]})
+        if (seasons.isEmpty()) {
+            val seasonsMap = data.optJSONObject("episodesBySeason")
+                ?: data.optJSONObject("seasons")
+                ?: subject.optJSONObject("episodesBySeason")
+                ?: subject.optJSONObject("seasons")
+            if (seasonsMap != null) {
+                val keys = seasonsMap.keys()
+                val parsedSeasons = mutableListOf<SeasonInfo>()
+                var fallbackIdx = 1
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val seNum = Regex("(\\d+)").find(key)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: fallbackIdx
+                    fallbackIdx++
+                    val epArr = seasonsMap.optJSONArray(key)
+                    if (epArr != null && epArr.length() > 0) {
+                        val episodes = mutableListOf<EpisodeInfo>()
+                        for (j in 0 until epArr.length()) {
+                            val eObj = epArr.optJSONObject(j)
+                            if (eObj != null) {
+                                val epNum = eObj.optInt("ep", eObj.optInt("episode", eObj.optInt("number", j + 1)))
+                                episodes.add(
+                                    EpisodeInfo(
+                                        season = seNum,
+                                        episode = epNum,
+                                        title = eObj.firstNonBlank("title", "name").ifBlank { "Episode $epNum" },
+                                        thumbnailUrl = eObj.extractImageUrl("thumbnail", "still", "image", "cover"),
+                                        durationText = eObj.firstNonBlank("duration", "runtime")
+                                    )
+                                )
+                            } else {
+                                val epNum = epArr.optInt(j, j + 1)
+                                episodes.add(EpisodeInfo(seNum, epNum, "Episode $epNum"))
+                            }
+                        }
+                        if (episodes.isNotEmpty()) {
+                            parsedSeasons.add(SeasonInfo(seNum, "Season $seNum", episodes))
+                        }
+                    }
+                }
+                seasons.addAll(parsedSeasons.sortedBy { it.seasonNumber })
+            }
+        }
+
         // If flat episodes array exists without seasons
         if (seasons.isEmpty()) {
             val flatEps = data.optJSONArray("episodes") ?: subject.optJSONArray("episodes")
@@ -1021,7 +1116,7 @@ object CinePulseJsonParser {
             }
         }
 
-        val embeddedStreams = parseStreamsFromObject(data).toMutableList()
+        val embeddedStreams = parseStreamsFromObject(data, CinePulseApiClient.BASE_URL).toMutableList()
         // If no full stream is embedded, also extract the official MovieBox trailer as a playable fallback
         val trailerAddr = (subject.optJSONObject("trailer") ?: data.optJSONObject("trailer"))
             ?.optJSONObject("videoAddress")
@@ -1258,7 +1353,7 @@ object CinePulseJsonParser {
                 val userObj = obj.optJSONObject("user") ?: obj.optJSONObject("author")
                 val author = userObj?.firstNonBlank("nickname", "name", "username")
                     ?: obj.firstNonBlank("nickname", "author", "username", "userName")
-                    .ifBlank { "Cinedor Viewer" }
+                    .ifBlank { "CineDrop Viewer" }
                 val avatar = userObj?.extractImageUrl("avatar", "avatarUrl", "photo")
                     ?: obj.extractImageUrl("avatar", "avatarUrl")
                 out.add(

@@ -116,6 +116,8 @@ class MainActivity : ComponentActivity() {
                         host.contains("movie-box")
                     if (isMovieBoxImageHost) {
                         req.header("Referer", MovieBoxDirectClient.DEFAULT_REFERER)
+                    } else if (host.contains("movielinkbd")) {
+                        req.header("Referer", "https://${orig.url.host}/")
                     }
                     if (host.contains("inepulse-edge.siamvai9474737.workers.dev")) {
                         val activeKey = CinePulseApiClient.currentActiveApiKey

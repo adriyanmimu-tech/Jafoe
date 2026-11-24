@@ -130,7 +130,7 @@ class CinePulseViewModel(
     private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository()
 ) : ViewModel() {
 
-    private val _isDualSiteActive = MutableStateFlow(apiClient.isApiKeyConfigured)
+    private val _isDualSiteActive = MutableStateFlow(true)
     val isDualSiteActive: StateFlow<Boolean> = _isDualSiteActive.asStateFlow()
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferencesFlow
@@ -208,7 +208,7 @@ class CinePulseViewModel(
             var initialized = false
             preferencesRepository.preferencesFlow.collect { prefs ->
                 apiClient.updateRuntimeApiKey(prefs.customApiKey)
-                _isDualSiteActive.value = apiClient.isApiKeyConfigured
+                _isDualSiteActive.value = true
                 if (!initialized) {
                     initialized = true
                     launch { refreshRemoteConfig(showToast = false) }
@@ -305,11 +305,11 @@ class CinePulseViewModel(
             preferencesRepository.setCustomApiKey(cleaned)
             apiClient.updateRuntimeApiKey(cleaned)
             val active = apiClient.isApiKeyConfigured
-            _isDualSiteActive.value = active
+            _isDualSiteActive.value = true
             _toastMessage.value = if (active) {
-                "Dual-Site activated (MovieBox + MovieLinkBD)"
+                "Worker + Dual-Site Direct active (MovieBox + MovieLinkBD)"
             } else {
-                "Using Direct MovieBox mode"
+                "Dual-Site Direct active (MovieBox + MovieLinkBD)"
             }
             loadHome(forceRefresh = true)
             loadExploreMetadata()
@@ -629,6 +629,35 @@ class CinePulseViewModel(
         val q = (explicitQuery ?: _exploreState.value.query).trim()
         if (q.isBlank()) {
             resetExploreToHub()
+            return
+        }
+        // Direct MovieLinkBD link support (e.g. https://wth3zq.movielinkbd.at/series/mKs_...)
+        if (q.startsWith("http", ignoreCase = true) && q.contains("movielinkbd", ignoreCase = true)) {
+            val cleanUri = runCatching { Uri.parse(q) }.getOrNull()
+            val path = cleanUri?.path.orEmpty().trim()
+            val slug = path.trimEnd('/').substringAfterLast('/').ifBlank { q }
+            val mediaType = when {
+                path.contains("/series/", ignoreCase = true) || path.contains("/tv/", ignoreCase = true) ->
+                    com.example.data.model.MediaCategoryType.SERIES
+                path.contains("/anime/", ignoreCase = true) ->
+                    com.example.data.model.MediaCategoryType.ANIME
+                path.contains("/drama/", ignoreCase = true) ->
+                    com.example.data.model.MediaCategoryType.DRAMA
+                else -> com.example.data.model.MediaCategoryType.MOVIE
+            }
+            if (!apiClient.isApiKeyConfigured) {
+                _toastMessage.value = "MovieLinkBD requires CINEPULSE_API_KEY in Secrets or Admin Panel"
+                return
+            }
+            openMediaDetail(
+                MediaItem(
+                    id = slug,
+                    title = slug.replace('-', ' ').replace('_', ' '),
+                    mediaType = mediaType,
+                    source = "movielinkbd",
+                    detailPath = q
+                )
+            )
             return
         }
         _exploreState.update {
@@ -1098,6 +1127,10 @@ class CinePulseViewModel(
                         (currentStreams.isEmpty() && !_detailState.value.isStreamLoading && item.detailPath.isBlank() && detail.item.detailPath.isNotBlank())
                     )
 
+                val canUseEmbeddedStreams = detail.streams.isNotEmpty() &&
+                    currentStreams.isEmpty() &&
+                    (resolvedIsMovie || (effectiveSeason == firstSeasonNum && effectiveEpisode == firstEpNum))
+
                 if (paramsMismatch) {
                     loadStreamForEpisode(
                         item = detail.item,
@@ -1106,7 +1139,7 @@ class CinePulseViewModel(
                         isMovie = resolvedIsMovie,
                         fallbackStreams = detail.streams
                     )
-                } else if (detail.streams.isNotEmpty() && currentStreams.isEmpty() && !_detailState.value.isStreamLoading) {
+                } else if (canUseEmbeddedStreams && (!speculativeStarted || !_detailState.value.isStreamLoading)) {
                     _detailState.update {
                         it.copy(
                             streams = detail.streams,

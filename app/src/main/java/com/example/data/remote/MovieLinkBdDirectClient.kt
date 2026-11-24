@@ -105,10 +105,12 @@ class MovieLinkBdDirectClient {
         private fun stripTags(raw: String): String = unescapeHtml(raw.replace(TAG_STRIP_REGEX, " "))
 
         private fun cleanRailTitle(raw: String): String {
-            val plain = stripTags(raw)
-                .replace(Regex("""^[^\p{L}\p{N}]+"""), "")
-                .trim()
-            if (plain.isBlank()) return "MovieLinkBD Picks"
+            val plain = com.example.data.model.BrandSanitizer.cleanText(
+                stripTags(raw)
+                    .replace(Regex("""^[^\p{L}\p{N}]+"""), "")
+                    .trim()
+            )
+            if (plain.isBlank()) return "Featured Picks"
             return plain.split(" ").joinToString(" ") { word ->
                 when {
                     word.equals("TOP", ignoreCase = true) -> "Top"
@@ -195,7 +197,7 @@ class MovieLinkBdDirectClient {
                         val finalHost = "${res.request.url.scheme}://${res.request.url.host}"
                         return@withContext body to finalHost
                     }
-                    throw IOException("MovieLinkBD HTTP ${res.code} for $pathOrUrl")
+                    throw IOException("Stream server HTTP ${res.code} for $pathOrUrl")
                 }
             }
 
@@ -220,14 +222,14 @@ class MovieLinkBdDirectClient {
                             preferredHostIndex = idx
                             return@withContext body to host
                         }
-                        lastErr = IOException("MovieLinkBD $host returned HTTP ${res.code}")
+                        lastErr = IOException("Server 2 returned HTTP ${res.code}")
                     }
                 } catch (e: Exception) {
-                    Log.d(TAG, "MovieLinkBD host $host failed for $cleanPath: ${e.message}")
+                    Log.d(TAG, "Server 2 host $host failed for $cleanPath: ${e.message}")
                     lastErr = e
                 }
             }
-            throw lastErr ?: IOException("All MovieLinkBD hosts failed for $cleanPath")
+            throw lastErr ?: IOException("Server 2 temporarily unreachable")
         }
 
     private fun normalizePosterUrl(raw: String, baseHost: String): String {
@@ -377,11 +379,7 @@ class MovieLinkBdDirectClient {
                 lowerTitle.contains("anime") -> "/category/anime"
                 else -> ""
             }
-            val displayTitle = if (cleanTitle.contains("MovieLinkBD", ignoreCase = true)) {
-                cleanTitle
-            } else {
-                "$cleanTitle • MovieLinkBD"
-            }
+            val displayTitle = com.example.data.model.BrandSanitizer.cleanText(cleanTitle, "Featured Picks")
 
             sections.add(
                 HomeSection(
@@ -401,7 +399,7 @@ class MovieLinkBdDirectClient {
                 sections.add(
                     HomeSection(
                         id = "movielinkbd:latest",
-                        title = "Latest on MovieLinkBD",
+                        title = "Latest Releases",
                         items = allCards
                     )
                 )
@@ -632,7 +630,7 @@ class MovieLinkBdDirectClient {
             list.add(
                 StreamOption(
                     id = "mlbd_mp4",
-                    label = "HD MP4 • MovieLinkBD$langTag",
+                    label = "720p HD • Original$langTag",
                     quality = "720p",
                     url = mp4Url,
                     format = "MP4",
@@ -645,7 +643,7 @@ class MovieLinkBdDirectClient {
             list.add(
                 StreamOption(
                     id = "mlbd_hls",
-                    label = "1080p HLS • MovieLinkBD$langTag",
+                    label = "1080p Full HD • Adaptive$langTag",
                     quality = "1080p",
                     url = masterUrl,
                     format = "HLS",

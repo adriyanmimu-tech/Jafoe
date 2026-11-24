@@ -304,7 +304,7 @@ object CinePulseJsonParser {
             }
             if (parsed.isEmpty()) return
 
-            val cleanTitle = title.ifBlank { "Featured" }.trim()
+            val cleanTitle = com.example.data.model.BrandSanitizer.cleanText(title, "Featured")
             val dedupKey = "${sourceHint.lowercase()}:${cleanTitle.lowercase()}"
             if (seenSectionTitles.add(dedupKey)) {
                 val lower = cleanTitle.lowercase()
@@ -402,7 +402,7 @@ object CinePulseJsonParser {
                 "dramas" to "Asian Dramas",
                 "movies" to "Featured Movies",
                 "series" to "TV Series",
-                "items" to if (sourceHint == "movielinkbd") "MovieLinkBD Picks" else "Featured Picks"
+                "items" to "Featured Picks"
             )
             for ((k, fallbackTitle) in directRows) {
                 val arr = block.optJSONArray(k)
@@ -441,7 +441,7 @@ object CinePulseJsonParser {
             when (sub) {
                 is JSONObject -> extractFromBlock(sub, src)
                 is JSONArray -> addSection(
-                    title = if (src == "movielinkbd") "MovieLinkBD Latest" else "Featured Picks",
+                    title = if (src == "movielinkbd") "Latest Releases" else "Featured Picks",
                     rawItems = sub,
                     sourceHint = src
                 )
@@ -1214,17 +1214,46 @@ object CinePulseJsonParser {
         }
         val embeddedCaptions = parseCaptionsFromObject(data)
 
+        val uploaderObj = data.optJSONObject("uploader")
+            ?: resourceObj?.optJSONObject("uploader")
+            ?: data.optJSONObject("pubParam")
+            ?: subject.optJSONObject("uploader")
+        val rawUploader = resourceObj?.firstNonBlank("uploadBy", "uploaderName", "uploader", "author", "nickname")
+            ?.ifBlank { null }
+            ?: uploaderObj?.firstNonBlank("nickname", "nickName", "name", "username", "uploadBy")
+                ?.ifBlank { null }
+            ?: subject.firstNonBlank("uploadBy", "uploaderName", "uploader")
+                .ifBlank { data.firstNonBlank("uploadBy", "uploaderName", "uploader") }
+        val uploadedBy = com.example.data.model.BrandSanitizer.cleanText(rawUploader)
+
+        val rawResourceTitle = resourceObj?.firstNonBlank("title", "name", "resourceTitle", "postTitle", "fileName")
+            ?.ifBlank { null }
+            ?: subject.firstNonBlank("postTitle", "resourceTitle", "fullTitle")
+                .ifBlank { data.firstNonBlank("postTitle", "resourceTitle") }
+            .ifBlank { parsedItem.title }
+        val resourceTitle = com.example.data.model.BrandSanitizer.cleanText(rawResourceTitle, parsedItem.title)
+
+        val embeddedCommentCount = maxOf(
+            subject.optInt("postCount", 0),
+            subject.optInt("commentCount", 0),
+            data.optInt("postCount", 0),
+            data.optInt("commentCount", 0)
+        )
+
         return MediaDetail(
             item = parsedItem,
             synopsis = synopsis,
             durationText = durationText,
+            uploadedBy = uploadedBy,
+            resourceTitle = resourceTitle,
             seasonCount = seasons.size.coerceAtLeast(subject.optInt("seasonCount", 0)),
             seasons = seasons,
             cast = cast.take(16),
             audioLanguages = audioLangs.distinct(),
             dubs = normalizedDubs,
             streams = embeddedStreams,
-            captions = embeddedCaptions
+            captions = embeddedCaptions,
+            totalCommentsCount = embeddedCommentCount
         )
     }
 
@@ -1310,19 +1339,26 @@ object CinePulseJsonParser {
         ) {
             val url = normalizeUrl(rawUrl)
             if (url.isBlank() || !seenUrls.add(url)) return
+            val resolvedFormat = format.ifBlank {
+                when {
+                    url.contains(".m3u8", ignoreCase = true) -> "HLS"
+                    url.contains(".mpd", ignoreCase = true) -> "DASH"
+                    else -> "MP4"
+                }
+            }
+            val cleanQuality = quality.ifBlank { "HD" }
+            val cleanLabel = com.example.data.model.BrandSanitizer.cleanStreamLabel(
+                raw = label,
+                quality = cleanQuality,
+                format = resolvedFormat
+            )
             out.add(
                 StreamOption(
                     id = id.ifBlank { "stream_${out.size}" },
-                    label = label.ifBlank { quality.ifBlank { "Auto HD" } },
-                    quality = quality.ifBlank { "HD" },
+                    label = cleanLabel,
+                    quality = cleanQuality,
                     url = url,
-                    format = format.ifBlank {
-                        when {
-                            url.contains(".m3u8", ignoreCase = true) -> "HLS"
-                            url.contains(".mpd", ignoreCase = true) -> "DASH"
-                            else -> "MP4"
-                        }
-                    },
+                    format = resolvedFormat,
                     audioLanguage = audio,
                     sizeText = size,
                     headers = headers
@@ -1376,7 +1412,7 @@ object CinePulseJsonParser {
             data.optJSONArray(k)?.let { parseArray(it) }
         }
 
-        listOf("moviebox" to "MBox", "movielinkbd" to "MLBD").forEach { (srcKey, tag) ->
+        listOf("moviebox" to "Server 1", "movielinkbd" to "Server 2").forEach { (srcKey, tag) ->
             val sub = data.optJSONObject(srcKey)
             if (sub != null) {
                 listOf("streams", "processedSources", "sources", "links", "urls").forEach { k ->
@@ -1384,11 +1420,11 @@ object CinePulseJsonParser {
                 }
                 val proxy = sub.firstNonBlank("proxyUrl", "proxy", "streamProxy")
                 if (proxy.isNotBlank()) {
-                    addStream(proxy, "HD", "$tag • Proxy", "${srcKey}_proxy", "", "", "", extractHeaders(sub))
+                    addStream(proxy, "HD", "$tag • Fast Proxy", "${srcKey}_proxy", "", "", "", extractHeaders(sub))
                 }
                 val direct = sub.firstNonBlank("streamUrl", "url", "playUrl", "hls", "mp4")
                 if (direct.isNotBlank()) {
-                    addStream(direct, "HD", tag, srcKey, "", "", "", extractHeaders(sub))
+                    addStream(direct, "HD", "$tag • Original", srcKey, "", "", "", extractHeaders(sub))
                 }
             }
         }

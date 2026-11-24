@@ -885,7 +885,7 @@ fun SecretControlBottomSheet(
                         )
                     }
                     Text(
-                        text = "Optional device-only override for Dual-Site API. Build key from Secrets is used automatically when empty.",
+                        text = "Optional device-only override for cloud API. Build key from Secrets is used automatically when empty.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )

@@ -1,13 +1,36 @@
 package com.example.data.model
 
 enum class ContentSource(val apiValue: String, val label: String) {
-    ALL("all", "All Sources"),
-    MOVIEBOX("moviebox", "MovieBox"),
-    MOVIELINKBD("movielinkbd", "MovieLinkBD");
+    ALL("all", "All Servers"),
+    MOVIEBOX("moviebox", "Server 1"),
+    MOVIELINKBD("movielinkbd", "Server 2");
 
     companion object {
         fun fromApi(value: String?): ContentSource =
             entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: ALL
+    }
+}
+
+object BrandSanitizer {
+    private val thirdPartyBrandRegex = Regex(
+        """(?i)(?:\s*[•|·\-–—]\s*)?(?:movielink\s*bd|movielinkbd|movie\s*box|moviebox|mlbd|mbox)(?:\s*[•|·\-–—]\s*)?"""
+    )
+    private val extraSeparatorsRegex = Regex("""(?:\s*[•|·]\s*){2,}""")
+
+    fun cleanText(raw: String, fallback: String = ""): String {
+        val cleaned = raw
+            .replace(thirdPartyBrandRegex, " ")
+            .replace(extraSeparatorsRegex, " • ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '•', '|', '-', '–', '—', '·')
+        return cleaned.ifBlank { fallback }
+    }
+
+    fun cleanStreamLabel(raw: String, quality: String = "HD", format: String = ""): String {
+        val base = cleanText(raw)
+        if (base.isNotBlank()) return base
+        val q = quality.ifBlank { "HD" }
+        return if (format.isNotBlank()) "$q • $format" else "$q • Original"
     }
 }
 
@@ -166,6 +189,8 @@ data class MediaDetail(
     val item: MediaItem,
     val synopsis: String = "",
     val durationText: String = "",
+    val uploadedBy: String = "",
+    val resourceTitle: String = "",
     val seasonCount: Int = 0,
     val seasons: List<SeasonInfo> = emptyList(),
     val cast: List<CastMember> = emptyList(),

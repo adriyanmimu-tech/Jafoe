@@ -8,7 +8,7 @@
     <string name="library_local_badge">Saved On-Device • Instant Access</string>
     <string name="search_placeholder">Search movies, series, anime, drama…</string>
     <string name="api_key_missing_title">CineDrop API Key Needed</string>
-    <string name="api_key_missing_body">Add CINEPULSE_API_KEY in the AI Studio Secrets panel for dual-site catalogs and Reels.</string>
+    <string name="api_key_missing_body">Add CINEPULSE_API_KEY in the AI Studio Secrets panel for extended catalogs and Reels.</string>
     <string name="play_now">Play Now</string>
     <string name="my_list">My List</string>
     <string name="in_my_list">In List</string>

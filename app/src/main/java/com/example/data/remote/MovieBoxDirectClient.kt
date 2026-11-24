@@ -608,7 +608,7 @@ class MovieBoxDirectClient {
         detail.copy(
             related = relatedDeferred.await(),
             comments = commentsList,
-            totalCommentsCount = maxOf(commentsTotal, commentsList.size)
+            totalCommentsCount = maxOf(detail.totalCommentsCount, commentsTotal, commentsList.size)
         )
     }
 

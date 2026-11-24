@@ -286,7 +286,7 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
         // 1. Chrome TLS 1.2 + HTTP/1.1 + Range: bytes=0- via OkHttp (fastest & avoids Conscrypt TLS 1.3 426)
         add(
             PlaybackProfile(
-                name = "Chrome-H1",
+                name = "Direct HD",
                 url = stream.url,
                 referer = primaryRef,
                 userAgent = ua,
@@ -296,7 +296,7 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
         // 2. Android native HttpsURLConnection (DefaultHttpDataSource — separate TLS stack)
         add(
             PlaybackProfile(
-                name = "Native-HTTP",
+                name = "Standard Stream",
                 url = stream.url,
                 referer = secondaryRef,
                 userAgent = ua,
@@ -307,7 +307,7 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
         if (isHakunaCdn) {
             add(
                 PlaybackProfile(
-                    name = "Global-CDN",
+                    name = "Global CDN",
                     url = stream.url,
                     referer = primaryRef,
                     userAgent = ua,
@@ -318,7 +318,7 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
         // 4. HTTP/2 fallback
         add(
             PlaybackProfile(
-                name = "Direct-H2",
+                name = "Fast Mirror",
                 url = stream.url,
                 referer = if (isHakunaCdn) "https://123movienow.cc/" else primaryRef,
                 userAgent = ua,
@@ -329,7 +329,7 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
         if (isProgressiveMp4) {
             add(
                 PlaybackProfile(
-                    name = "Chromium-Player",
+                    name = "Web Engine",
                     url = stream.url,
                     referer = primaryRef,
                     userAgent = ua,
@@ -418,6 +418,8 @@ fun CinePulseVideoPlayer(
     onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
     onStreamExhausted: (StreamOption, Int?) -> Boolean = { _, _ -> false },
     onRefreshStream: () -> Unit = {},
+    hasNextEpisode: Boolean = false,
+    onNextEpisode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -440,11 +442,14 @@ fun CinePulseVideoPlayer(
         mutableStateOf<Triple<String, String, Int?>?>(null)
     }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var isTempBoosted by remember { mutableStateOf(false) }
     var resizeOption by remember { mutableStateOf(VideoResizeOption.FIT) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var sleepRemainingSec by remember { mutableIntStateOf(0) }
     var preservedPositionMs by remember(initialPositionMs) { mutableLongStateOf(initialPositionMs) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    val speeds = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f) }
+    val speeds = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     val activeProfile = profiles[profileIndex.coerceIn(0, profiles.lastIndex)]
     val isWebViewMode = activeProfile.engine == TransportEngine.CHROMIUM_WEBVIEW
     val effectiveCaption = if (captionBypassed) null else caption
@@ -660,6 +665,24 @@ fun CinePulseVideoPlayer(
         }
     }
 
+    // Smart Sleep Timer countdown — pauses playback gently when time expires
+    LaunchedEffect(sleepTimerMinutes, exoPlayer) {
+        if (sleepTimerMinutes <= 0) {
+            sleepRemainingSec = 0
+            return@LaunchedEffect
+        }
+        sleepRemainingSec = sleepTimerMinutes * 60
+        while (sleepRemainingSec > 0) {
+            delay(1000L)
+            if (isPlaying) {
+                sleepRemainingSec = (sleepRemainingSec - 1).coerceAtLeast(0)
+            }
+        }
+        exoPlayer?.pause()
+        webViewRef?.evaluateJavascript("var v=document.getElementById('v');if(v){v.pause();}", null)
+        sleepTimerMinutes = 0
+    }
+
     Box(
         modifier = modifier
             .background(Color.Black)
@@ -834,7 +857,7 @@ fun CinePulseVideoPlayer(
             }
         }
 
-        // Custom MovieBox-faithful auto-hiding controls overlay (zero permanent clutter!)
+        // Smart Cinema Controls Overlay (Brightness/Sound Swipes, 2x Hold, Seek Gesture, Smart Settings)
         if (!isWebViewMode && playbackError == null && exoPlayer != null) {
             CinedorPlayerControlsOverlay(
                 title = title,
@@ -846,6 +869,9 @@ fun CinePulseVideoPlayer(
                 isFullscreen = isFullscreen,
                 playbackSpeed = playbackSpeed,
                 resizeOption = resizeOption,
+                sleepTimerMinutes = sleepTimerMinutes,
+                sleepRemainingSec = sleepRemainingSec,
+                hasNextEpisode = hasNextEpisode,
                 streams = streams,
                 selectedStream = stream,
                 captions = captions,
@@ -872,15 +898,25 @@ fun CinePulseVideoPlayer(
                     exoPlayer.seekTo(clamped)
                     currentPositionMs = clamped
                 },
-                onCycleSpeed = {
-                    val nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.size
-                    playbackSpeed = speeds[nextIdx]
-                    exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                onSelectSpeed = { newSpeed ->
+                    playbackSpeed = newSpeed
+                    if (!isTempBoosted) {
+                        exoPlayer.playbackParameters = PlaybackParameters(newSpeed)
+                    }
                 },
-                onCycleResize = {
-                    val nextIdx = (resizeOption.ordinal + 1) % VideoResizeOption.entries.size
-                    resizeOption = VideoResizeOption.entries[nextIdx]
+                onTempSpeedBoost = { active ->
+                    isTempBoosted = active
+                    val targetSpeed = if (active) 2.0f else playbackSpeed
+                    exoPlayer.playbackParameters = PlaybackParameters(targetSpeed)
                 },
+                onSelectResize = { mode ->
+                    resizeOption = mode
+                },
+                onSelectSleepTimer = { mins ->
+                    sleepTimerMinutes = mins
+                    sleepRemainingSec = mins * 60
+                },
+                onNextEpisode = onNextEpisode,
                 onToggleFullscreen = onToggleFullscreen,
                 onSelectStream = onSelectStream,
                 onSelectCaption = onSelectCaption,

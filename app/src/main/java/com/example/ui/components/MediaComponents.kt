@@ -507,29 +507,7 @@ fun PosterCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Top-left subtle source badge for MovieLinkBD items
-                if (item.source.equals("movielinkbd", ignoreCase = true)) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(CinedorViolet.copy(alpha = 0.88f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "MLBD",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
-                            ),
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Top-right dark translucent language/quality badge (MovieBox exact style)
+                // Top-right dark translucent language/quality badge
                 val badgeText = item.languageBadge.ifBlank { item.qualityBadge }
                 if (badgeText.isNotBlank()) {
                     Box(

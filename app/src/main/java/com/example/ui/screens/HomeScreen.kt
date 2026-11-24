@@ -749,11 +749,11 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Cinedor Logo + compact source pill (tap cycles ALL / MovieBox / MovieLinkBD)
+                // CineDrop Logo + compact server pill (tap cycles ALL / S1 / S2)
                 val sourcePillLabel = when (preferences.source) {
                     ContentSource.ALL -> "ALL"
-                    ContentSource.MOVIEBOX -> "MB"
-                    ContentSource.MOVIELINKBD -> "MLBD"
+                    ContentSource.MOVIEBOX -> "S1"
+                    ContentSource.MOVIELINKBD -> "S2"
                 }
                 Box(
                     modifier = Modifier

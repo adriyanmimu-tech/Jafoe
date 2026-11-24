@@ -396,4 +396,56 @@ object CinedorIcons {
             "M23 12l-2.44-2.78.34-3.68-3.61-.82-1.89-3.18L12 3 8.6 1.54 6.71 4.72l-3.61.81.34 3.68L1 12l2.44 2.78-.34 3.69 3.61.82 1.89 3.18L12 21l3.4 1.46 1.89-3.18 3.61-.82-.34-3.68L23 12zm-10 5h-2v-2h2v2zm0-4h-2V7h2v6z"
         )
     }
+
+    val BrightnessHigh: ImageVector by lazy {
+        icon(
+            "BrightnessHigh",
+            "M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zm0-10c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z"
+        )
+    }
+
+    val BrightnessMedium: ImageVector by lazy {
+        icon(
+            "BrightnessMedium",
+            "M20 15.31L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6z"
+        )
+    }
+
+    val BrightnessLow: ImageVector by lazy {
+        icon(
+            "BrightnessLow",
+            "M20 15.31L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"
+        )
+    }
+
+    val VolumeDown: ImageVector by lazy {
+        icon(
+            "VolumeDown",
+            "M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z",
+            autoMirror = true
+        )
+    }
+
+    val Bedtime: ImageVector by lazy {
+        icon(
+            "Bedtime",
+            "M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"
+        )
+    }
+
+    val SkipNext: ImageVector by lazy {
+        icon(
+            "SkipNext",
+            "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z",
+            autoMirror = true
+        )
+    }
+
+    val FastForward: ImageVector by lazy {
+        icon(
+            "FastForward",
+            "M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z",
+            autoMirror = true
+        )
+    }
 }

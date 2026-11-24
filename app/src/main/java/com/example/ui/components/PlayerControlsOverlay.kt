@@ -1,12 +1,20 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -27,15 +35,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
-import com.example.ui.theme.CinedorIcons
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,17 +70,67 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
-import com.example.ui.theme.CinedorMagenta
+import com.example.ui.theme.CinemaGold
+import com.example.ui.theme.CinedorEmerald
+import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ObsidianBackground
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class VideoResizeOption(val label: String) {
     FIT("Fit"),
     ZOOM("Fill"),
     FILL("Stretch")
+}
+
+private enum class ActiveDragMode {
+    NONE,
+    BRIGHTNESS,
+    VOLUME,
+    HORIZONTAL_SEEK
+}
+
+private tailrec fun Context.findPlayerActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findPlayerActivity()
+    else -> null
+}
+
+private fun readInitialBrightness(context: Context, activity: Activity?): Float {
+    val winBrightness = activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    if (winBrightness in 0f..1f) return winBrightness
+    val sysVal = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+    }.getOrDefault(128)
+    return (sysVal / 255f).coerceIn(0.05f, 1f)
+}
+
+private fun applyWindowBrightness(activity: Activity?, level: Float) {
+    val window = activity?.window ?: return
+    val params = window.attributes
+    params.screenBrightness = level.coerceIn(0.01f, 1f)
+    window.attributes = params
+}
+
+private fun readNormalizedVolume(audioManager: AudioManager?): Float {
+    if (audioManager == null) return 0.7f
+    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+    return curVol.toFloat() / maxVol.toFloat()
+}
+
+private fun applyNormalizedVolume(audioManager: AudioManager?, level: Float) {
+    if (audioManager == null) return
+    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val target = (level.coerceIn(0f, 1f) * maxVol).roundToInt().coerceIn(0, maxVol)
+    runCatching {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    }
 }
 
 internal fun formatPlayerTime(ms: Long): String {
@@ -98,6 +156,9 @@ internal fun CinedorPlayerControlsOverlay(
     isFullscreen: Boolean,
     playbackSpeed: Float,
     resizeOption: VideoResizeOption,
+    sleepTimerMinutes: Int,
+    sleepRemainingSec: Int,
+    hasNextEpisode: Boolean,
     streams: List<StreamOption>,
     selectedStream: StreamOption,
     captions: List<CaptionTrack>,
@@ -106,207 +167,477 @@ internal fun CinedorPlayerControlsOverlay(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
-    onCycleSpeed: () -> Unit,
-    onCycleResize: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onTempSpeedBoost: (Boolean) -> Unit,
+    onSelectResize: (VideoResizeOption) -> Unit,
+    onSelectSleepTimer: (Int) -> Unit,
+    onNextEpisode: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findPlayerActivity() }
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+
     var controlsVisible by remember { mutableStateOf(true) }
-    var isLocked by remember(isFullscreen) { mutableStateOf(false) }
+    var isLocked by remember { mutableStateOf(false) }
+    var settingsDrawerOpen by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
+
+    // Seekbar & Gesture Seek state
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
-    var qualityMenuOpen by remember { mutableStateOf(false) }
-    var captionMenuOpen by remember { mutableStateOf(false) }
-    var seekFeedbackText by remember { mutableStateOf<String?>(null) }
-    var seekFeedbackRight by remember { mutableStateOf(true) }
-    var seekFeedbackTick by remember { mutableIntStateOf(0) }
-    var resizeToastText by remember { mutableStateOf<String?>(null) }
-    var resizeToastTick by remember { mutableIntStateOf(0) }
-    var containerWidthPx by remember { mutableIntStateOf(1) }
+    var gestureSeekActive by remember { mutableStateOf(false) }
+    var gestureSeekStartMs by remember { mutableLongStateOf(0L) }
+    var gestureSeekTargetMs by remember { mutableLongStateOf(0L) }
 
-    // Auto-hide controls cleanly after 3.5s while playing (exact MovieBox clean playback look)
-    LaunchedEffect(controlsVisible, isPlaying, isScrubbing, qualityMenuOpen, captionMenuOpen, interactionTick, isLocked) {
-        if (controlsVisible && isPlaying && !isScrubbing && !qualityMenuOpen && !captionMenuOpen) {
-            delay(if (isLocked) 2200L else 3500L)
+    // Brightness & Volume Smart State
+    var brightnessLevel by remember { mutableFloatStateOf(readInitialBrightness(context, activity)) }
+    var volumeLevel by remember { mutableFloatStateOf(readNormalizedVolume(audioManager)) }
+    var lastNonZeroVolume by remember { mutableFloatStateOf(volumeLevel.coerceAtLeast(0.45f)) }
+    var activeHudType by remember { mutableStateOf<GestureHudType?>(null) }
+    var hudHideTick by remember { mutableIntStateOf(0) }
+    var isDraggingVerticalHud by remember { mutableStateOf(false) }
+
+    // Press-and-hold 2x Speed Boost
+    var isSpeedBoostHolding by remember { mutableStateOf(false) }
+
+    // Double-Tap Cumulative Seek Feedback
+    var doubleTapVisible by remember { mutableStateOf(false) }
+    var doubleTapForward by remember { mutableStateOf(true) }
+    var doubleTapAccumSec by remember { mutableIntStateOf(0) }
+    var doubleTapTick by remember { mutableIntStateOf(0) }
+
+    // Status Toast Pill (Aspect Ratio / Sleep Timer / Lock)
+    var statusToastText by remember { mutableStateOf<String?>(null) }
+    var statusToastTick by remember { mutableIntStateOf(0) }
+
+    var containerWidthPx by remember { mutableIntStateOf(1) }
+    var containerHeightPx by remember { mutableIntStateOf(1) }
+
+    val latestPositionMs by rememberUpdatedState(currentPositionMs)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestIsLocked by rememberUpdatedState(isLocked)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestOnSeekBy by rememberUpdatedState(onSeekBy)
+    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnTempSpeedBoost by rememberUpdatedState(onTempSpeedBoost)
+
+    // Restore original system brightness control when leaving player
+    DisposableEffect(activity) {
+        val originalBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        onDispose {
+            val window = activity?.window ?: return@onDispose
+            val lp = window.attributes
+            lp.screenBrightness = originalBrightness
+            window.attributes = lp
+        }
+    }
+
+    // Auto-hide controls cleanly after 3.5s while playing
+    LaunchedEffect(
+        controlsVisible,
+        isPlaying,
+        isScrubbing,
+        gestureSeekActive,
+        settingsDrawerOpen,
+        interactionTick,
+        isLocked
+    ) {
+        if (controlsVisible && isPlaying && !isScrubbing && !gestureSeekActive && !settingsDrawerOpen) {
+            delay(if (isLocked) 2200L else 3600L)
             controlsVisible = false
         }
     }
 
-    LaunchedEffect(seekFeedbackTick) {
-        if (seekFeedbackTick > 0) {
-            delay(750L)
-            seekFeedbackText = null
+    // Auto-hide Brightness / Volume HUD smoothly after drag ends
+    LaunchedEffect(hudHideTick, isDraggingVerticalHud) {
+        if (!isDraggingVerticalHud && activeHudType != null) {
+            delay(900L)
+            activeHudType = null
         }
     }
 
-    LaunchedEffect(resizeToastTick) {
-        if (resizeToastTick > 0) {
-            delay(1100L)
-            resizeToastText = null
+    // Auto-hide Double-Tap seek overlay
+    LaunchedEffect(doubleTapTick) {
+        if (doubleTapTick > 0) {
+            delay(800L)
+            doubleTapVisible = false
+            doubleTapAccumSec = 0
         }
     }
 
-    val effectivePos = if (isScrubbing) scrubPositionMs else currentPositionMs
+    // Auto-hide status toast pill
+    LaunchedEffect(statusToastTick) {
+        if (statusToastTick > 0) {
+            delay(1300L)
+            statusToastText = null
+        }
+    }
+
+    val effectivePos = when {
+        gestureSeekActive -> gestureSeekTargetMs
+        isScrubbing -> scrubPositionMs
+        else -> currentPositionMs
+    }
     val safeDuration = durationMs.coerceAtLeast(0L)
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { containerWidthPx = it.width.coerceAtLeast(1) }
-            .pointerInput(isLocked) {
+            .onSizeChanged {
+                containerWidthPx = it.width.coerceAtLeast(1)
+                containerHeightPx = it.height.coerceAtLeast(1)
+            }
+            // Tap, Double-Tap (-10s/+10s/PlayPause), & Press-and-Hold 2x Speed Boost
+            .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        controlsVisible = !controlsVisible
-                        interactionTick++
+                        if (settingsDrawerOpen) {
+                            settingsDrawerOpen = false
+                        } else {
+                            controlsVisible = !controlsVisible
+                            interactionTick++
+                        }
                     },
                     onDoubleTap = { offset ->
-                        if (isLocked) {
+                        if (latestIsLocked) {
                             controlsVisible = true
                             interactionTick++
                             return@detectTapGestures
                         }
                         val fraction = offset.x / containerWidthPx.toFloat()
                         when {
-                            fraction < 0.36f -> {
-                                onSeekBy(-10_000L)
-                                seekFeedbackRight = false
-                                seekFeedbackText = "-10s"
-                                seekFeedbackTick++
+                            fraction < 0.35f -> {
+                                latestOnSeekBy(-10_000L)
+                                if (doubleTapVisible && !doubleTapForward) {
+                                    doubleTapAccumSec += 10
+                                } else {
+                                    doubleTapForward = false
+                                    doubleTapAccumSec = 10
+                                }
+                                doubleTapVisible = true
+                                doubleTapTick++
                             }
-                            fraction > 0.64f -> {
-                                onSeekBy(10_000L)
-                                seekFeedbackRight = true
-                                seekFeedbackText = "+10s"
-                                seekFeedbackTick++
+                            fraction > 0.65f -> {
+                                latestOnSeekBy(10_000L)
+                                if (doubleTapVisible && doubleTapForward) {
+                                    doubleTapAccumSec += 10
+                                } else {
+                                    doubleTapForward = true
+                                    doubleTapAccumSec = 10
+                                }
+                                doubleTapVisible = true
+                                doubleTapTick++
                             }
                             else -> {
-                                onTogglePlayPause()
+                                latestOnTogglePlayPause()
                                 controlsVisible = true
                                 interactionTick++
                             }
                         }
+                    },
+                    onPress = {
+                        if (!latestIsLocked && !settingsDrawerOpen) {
+                            val pressStart = System.currentTimeMillis()
+                            var boosted = false
+                            val released = try {
+                                // Wait briefly; if held >= 420ms without release, activate 2x boost
+                                coroutineScope {
+                                    val boostJob = launch {
+                                        delay(420L)
+                                        if (!isDraggingVerticalHud && !gestureSeekActive && !isScrubbing && !latestIsLocked) {
+                                            boosted = true
+                                            isSpeedBoostHolding = true
+                                            latestOnTempSpeedBoost(true)
+                                        }
+                                    }
+                                    val ok = tryAwaitRelease()
+                                    boostJob.cancel()
+                                    ok
+                                }
+                            } catch (_: Throwable) {
+                                false
+                            }
+                            if (boosted || (isSpeedBoostHolding && System.currentTimeMillis() - pressStart >= 400L)) {
+                                isSpeedBoostHolding = false
+                                latestOnTempSpeedBoost(false)
+                            }
+                            @Suppress("UNUSED_EXPRESSION")
+                            released
+                        }
+                    }
+                )
+            }
+            // Smart Directional Drag: Left Vertical = Brightness, Right Vertical = Volume, Horizontal = Smooth Seek
+            .pointerInput(Unit) {
+                var dragMode = ActiveDragMode.NONE
+                var startX = 0f
+                var accumX = 0f
+                var accumY = 0f
+                var baseBrightness = 0.5f
+                var baseVolume = 0.5f
+
+                detectDragGestures(
+                    onDragStart = { startOffset ->
+                        dragMode = ActiveDragMode.NONE
+                        startX = startOffset.x
+                        accumX = 0f
+                        accumY = 0f
+                        if (isSpeedBoostHolding) {
+                            isSpeedBoostHolding = false
+                            latestOnTempSpeedBoost(false)
+                        }
+                        if (!latestIsLocked && !settingsDrawerOpen) {
+                            baseBrightness = readInitialBrightness(context, activity)
+                            brightnessLevel = baseBrightness
+                            baseVolume = readNormalizedVolume(audioManager)
+                            volumeLevel = baseVolume
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        if (latestIsLocked || settingsDrawerOpen) return@detectDragGestures
+                        if (isSpeedBoostHolding) {
+                            isSpeedBoostHolding = false
+                            latestOnTempSpeedBoost(false)
+                        }
+                        accumX += dragAmount.x
+                        accumY += dragAmount.y
+
+                        if (dragMode == ActiveDragMode.NONE) {
+                            val threshold = 18f
+                            if (abs(accumX) > threshold || abs(accumY) > threshold) {
+                                dragMode = if (abs(accumX) > abs(accumY) * 1.2f && latestDurationMs > 0L) {
+                                    gestureSeekStartMs = latestPositionMs
+                                    gestureSeekTargetMs = latestPositionMs
+                                    gestureSeekActive = true
+                                    ActiveDragMode.HORIZONTAL_SEEK
+                                } else {
+                                    isDraggingVerticalHud = true
+                                    val isLeftHalf = startX < containerWidthPx * 0.5f
+                                    if (isLeftHalf) {
+                                        activeHudType = GestureHudType.BRIGHTNESS
+                                        ActiveDragMode.BRIGHTNESS
+                                    } else {
+                                        activeHudType = GestureHudType.VOLUME
+                                        ActiveDragMode.VOLUME
+                                    }
+                                }
+                            }
+                        }
+
+                        when (dragMode) {
+                            ActiveDragMode.BRIGHTNESS -> {
+                                change.consume()
+                                val sensitivityPx = (containerHeightPx * 0.65f).coerceAtLeast(140f)
+                                val next = (baseBrightness - (accumY / sensitivityPx)).coerceIn(0.01f, 1f)
+                                brightnessLevel = next
+                                applyWindowBrightness(activity, next)
+                                activeHudType = GestureHudType.BRIGHTNESS
+                            }
+                            ActiveDragMode.VOLUME -> {
+                                change.consume()
+                                val sensitivityPx = (containerHeightPx * 0.65f).coerceAtLeast(140f)
+                                val next = (baseVolume - (accumY / sensitivityPx)).coerceIn(0f, 1f)
+                                volumeLevel = next
+                                if (next > 0.02f) lastNonZeroVolume = next
+                                applyNormalizedVolume(audioManager, next)
+                                activeHudType = GestureHudType.VOLUME
+                            }
+                            ActiveDragMode.HORIZONTAL_SEEK -> {
+                                change.consume()
+                                val spanMs = minOf(latestDurationMs.coerceAtLeast(60_000L), 120_000L)
+                                val fracDelta = accumX / containerWidthPx.toFloat().coerceAtLeast(1f)
+                                val nextMs = (gestureSeekStartMs + (fracDelta * spanMs).toLong())
+                                    .coerceIn(0L, latestDurationMs.coerceAtLeast(0L))
+                                gestureSeekTargetMs = nextMs
+                            }
+                            ActiveDragMode.NONE -> Unit
+                        }
+                    },
+                    onDragEnd = {
+                        when (dragMode) {
+                            ActiveDragMode.BRIGHTNESS, ActiveDragMode.VOLUME -> {
+                                isDraggingVerticalHud = false
+                                hudHideTick++
+                            }
+                            ActiveDragMode.HORIZONTAL_SEEK -> {
+                                val target = gestureSeekTargetMs
+                                gestureSeekActive = false
+                                latestOnSeekTo(target)
+                                interactionTick++
+                            }
+                            ActiveDragMode.NONE -> Unit
+                        }
+                        dragMode = ActiveDragMode.NONE
+                    },
+                    onDragCancel = {
+                        isDraggingVerticalHud = false
+                        hudHideTick++
+                        gestureSeekActive = false
+                        dragMode = ActiveDragMode.NONE
                     }
                 )
             }
     ) {
-        // Double-tap -10s / +10s animated feedback badge
-        AnimatedVisibility(
-            visible = seekFeedbackText != null,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(240)),
+        // Left Brightness Vertical Swipe HUD
+        SmartVerticalMeterHud(
+            visible = activeHudType == GestureHudType.BRIGHTNESS,
+            type = GestureHudType.BRIGHTNESS,
+            level = brightnessLevel,
+            isFullscreen = isFullscreen,
             modifier = Modifier
-                .align(if (seekFeedbackRight) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = if (isFullscreen) 72.dp else 28.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = Color.Black.copy(alpha = 0.62f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = if (seekFeedbackRight) CinedorIcons.Forward10 else CinedorIcons.Replay10,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = seekFeedbackText.orEmpty(),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
-                }
-            }
-        }
+                .align(Alignment.CenterStart)
+                .padding(start = if (isFullscreen) 32.dp else 14.dp)
+        )
 
-        // Aspect-ratio / Scrubbing preview pill
-        AnimatedVisibility(
-            visible = resizeToastText != null || isScrubbing,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(180)),
+        // Right Volume Vertical Swipe HUD
+        SmartVerticalMeterHud(
+            visible = activeHudType == GestureHudType.VOLUME,
+            type = GestureHudType.VOLUME,
+            level = volumeLevel,
+            isFullscreen = isFullscreen,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = if (isFullscreen) 32.dp else 14.dp)
+        )
+
+        // Center Horizontal Gesture Seek / Scrubbing Preview Card
+        GestureSeekPreviewHud(
+            visible = gestureSeekActive || isScrubbing,
+            targetPositionMs = if (gestureSeekActive) gestureSeekTargetMs else scrubPositionMs,
+            durationMs = safeDuration,
+            deltaMs = if (gestureSeekActive) gestureSeekTargetMs - gestureSeekStartMs else 0L,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = if (isFullscreen) 48.dp else 20.dp)
+        )
+
+        // Top-Center 2x Speed Boost Hold Pill
+        SpeedBoostHoldPill(
+            visible = isSpeedBoostHolding,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = if (isFullscreen) 58.dp else 44.dp)
+                .padding(top = if (isFullscreen) 22.dp else 12.dp)
+        )
+
+        // Double-Tap Side Seek Arc Feedback (-10s / +10s)
+        DoubleTapSeekOverlay(
+            visible = doubleTapVisible && !doubleTapForward,
+            isForward = false,
+            accumulatedSeconds = doubleTapAccumSec,
+            isFullscreen = isFullscreen,
+            modifier = Modifier.align(Alignment.CenterStart)
+        )
+        DoubleTapSeekOverlay(
+            visible = doubleTapVisible && doubleTapForward,
+            isForward = true,
+            accumulatedSeconds = doubleTapAccumSec,
+            isFullscreen = isFullscreen,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
+
+        // Status Toast Pill (Display Mode / Sleep Timer / Lock Feedback)
+        AnimatedVisibility(
+            visible = statusToastText != null && !gestureSeekActive && !isScrubbing && !isSpeedBoostHolding,
+            enter = fadeIn(tween(110)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = if (isFullscreen) 64.dp else 44.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.Black.copy(alpha = 0.68f)
+                shape = CircleShape,
+                color = Color(0xDB0B0E14),
+                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
             ) {
                 Text(
-                    text = if (isScrubbing) {
-                        "${formatPlayerTime(scrubPositionMs)} / ${formatPlayerTime(safeDuration)}"
-                    } else {
-                        resizeToastText.orEmpty()
-                    },
+                    text = statusToastText.orEmpty(),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum"
                     ),
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
         }
 
-        // Locked Screen Minimal Unlock Button (Fullscreen only)
+        // Screen Locked Minimal Unlock Button (Works in both Portrait & Fullscreen)
         AnimatedVisibility(
             visible = controlsVisible && isLocked,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(200)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 22.dp)
+                .padding(start = if (isFullscreen) 26.dp else 14.dp)
         ) {
-            IconButton(
+            Surface(
+                shape = CircleShape,
+                color = Color(0xCC0B0E14),
                 onClick = {
                     isLocked = false
                     controlsVisible = true
+                    statusToastText = "Controls Unlocked"
+                    statusToastTick++
                     interactionTick++
                 },
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(1.dp, CinedorEmerald.copy(alpha = 0.55f), CircleShape)
                     .testTag("player_unlock_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Unlock screen",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Unlock screen",
+                        tint = CinedorEmerald,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Unlock",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
             }
         }
 
-        // Main Sleek MovieBox-style Controls Overlay
+        // Main Modern Cinema Controls Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked,
+            visible = controlsVisible && !isLocked && !settingsDrawerOpen && !gestureSeekActive && !isDraggingVerticalHud,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(220)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top Gradient Scrim + Top Bar (Back chevron + Title in fullscreen + Clean icon+label actions)
+                // TOP BAR: Cinema Scrim + Back + Title/Quality Badge + Smart Quick Actions
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.80f),
+                                    Color.Black.copy(alpha = 0.35f),
+                                    Color.Transparent
+                                )
                             )
                         )
                         .padding(
-                            start = if (isFullscreen) 14.dp else 4.dp,
-                            end = if (isFullscreen) 18.dp else 10.dp,
-                            top = if (isFullscreen) 10.dp else 4.dp,
-                            bottom = 14.dp
+                            start = if (isFullscreen) 14.dp else 6.dp,
+                            end = if (isFullscreen) 14.dp else 6.dp,
+                            top = if (isFullscreen) 10.dp else 6.dp,
+                            bottom = 18.dp
                         ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -316,171 +647,192 @@ internal fun CinedorPlayerControlsOverlay(
                             onBack()
                         },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.36f))
                             .testTag("detail_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                             contentDescription = if (isFullscreen) "Exit fullscreen" else "Back",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
-                    if (isFullscreen && title.isNotBlank()) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp
-                            ),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Title + Quality Badge
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isFullscreen && title.isNotBlank()) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+
+                        // Quality Badge Pill (Tapping opens Smart Player Settings)
+                        val qualityBadge = selectedStream.quality.ifBlank { "HD" }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.45f),
+                            onClick = {
+                                interactionTick++
+                                settingsDrawerOpen = true
+                            },
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
+                                .border(1.dp, CinedorEmerald.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .testTag("player_quality_button")
+                        ) {
+                            Text(
+                                text = qualityBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.5.sp
+                                ),
+                                color = CinedorPink,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        if (sleepRemainingSec > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = CinemaGold.copy(alpha = 0.18f),
+                                onClick = {
+                                    interactionTick++
+                                    settingsDrawerOpen = true
+                                },
+                                modifier = Modifier.border(1.dp, CinemaGold.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = CinedorIcons.Bedtime,
+                                        contentDescription = "Sleep timer active",
+                                        tint = CinemaGold,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = formatSleepTimer(sleepRemainingSec),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = CinemaGold
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    if (isFullscreen) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Speed control (fullscreen only so portrait video stays clean)
-                            TopOverlayActionItem(
+                    // Top-Right Smart Actions
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 8.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Quick Mute / Unmute Sound button
+                        GlassTopIconButton(
+                            icon = volumeIconFor(volumeLevel),
+                            contentDescription = if (volumeLevel <= 0.01f) "Unmute" else "Mute",
+                            active = volumeLevel <= 0.01f,
+                            onClick = {
+                                interactionTick++
+                                val cur = readNormalizedVolume(audioManager)
+                                if (cur > 0.01f) {
+                                    lastNonZeroVolume = cur
+                                    volumeLevel = 0f
+                                    applyNormalizedVolume(audioManager, 0f)
+                                } else {
+                                    val restore = lastNonZeroVolume.coerceIn(0.35f, 1f)
+                                    volumeLevel = restore
+                                    applyNormalizedVolume(audioManager, restore)
+                                }
+                                activeHudType = GestureHudType.VOLUME
+                                hudHideTick++
+                            },
+                            testTag = "player_mute_button"
+                        )
+
+                        if (isFullscreen) {
+                            // Speed Quick Pill in Fullscreen
+                            GlassTopPillButton(
                                 icon = CinedorIcons.Speed,
                                 label = if (playbackSpeed == 1.0f) "1.0x" else "${playbackSpeed}x",
                                 active = playbackSpeed != 1.0f,
                                 onClick = {
                                     interactionTick++
-                                    onCycleSpeed()
+                                    settingsDrawerOpen = true
                                 },
                                 testTag = "player_speed_button"
                             )
 
-                            // Quality selector (fullscreen only when multiple streams exist)
-                            if (streams.size > 1) {
-                                Box {
-                                    TopOverlayActionItem(
-                                        icon = CinedorIcons.HighQuality,
-                                        label = selectedStream.quality.ifBlank { "HD" },
-                                        active = qualityMenuOpen,
-                                        onClick = {
-                                            interactionTick++
-                                            qualityMenuOpen = true
-                                        },
-                                        testTag = "player_quality_button"
-                                    )
-                                    DropdownMenu(
-                                        expanded = qualityMenuOpen,
-                                        onDismissRequest = {
-                                            qualityMenuOpen = false
-                                            interactionTick++
-                                        },
-                                        modifier = Modifier.background(ObsidianCard)
-                                    ) {
-                                        streams.forEach { opt ->
-                                            val isCurrent = opt.url == selectedStream.url
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = "${opt.label} (${opt.format})",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = if (isCurrent) CinedorMagenta else TextPrimary
-                                                    )
-                                                },
-                                                onClick = {
-                                                    qualityMenuOpen = false
-                                                    interactionTick++
-                                                    onSelectStream(opt)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Subtitles selector (fullscreen only when captions exist)
+                            // Subtitles Quick Pill if captions available
                             if (captions.isNotEmpty()) {
-                                Box {
-                                    TopOverlayActionItem(
-                                        icon = CinedorIcons.ClosedCaption,
-                                        label = "CC",
-                                        active = selectedCaption != null,
-                                        onClick = {
-                                            interactionTick++
-                                            captionMenuOpen = true
-                                        },
-                                        testTag = "player_caption_button"
-                                    )
-                                    DropdownMenu(
-                                        expanded = captionMenuOpen,
-                                        onDismissRequest = {
-                                            captionMenuOpen = false
-                                            interactionTick++
-                                        },
-                                        modifier = Modifier.background(ObsidianCard)
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "Off",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = if (selectedCaption == null) CinedorMagenta else TextPrimary
-                                                )
-                                            },
-                                            onClick = {
-                                                captionMenuOpen = false
-                                                interactionTick++
-                                                onSelectCaption(null)
-                                            }
-                                        )
-                                        captions.forEach { track ->
-                                            val isCurrent = selectedCaption?.url == track.url
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = track.label,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = if (isCurrent) CinedorMagenta else TextPrimary
-                                                    )
-                                                },
-                                                onClick = {
-                                                    captionMenuOpen = false
-                                                    interactionTick++
-                                                    onSelectCaption(track)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
+                                GlassTopPillButton(
+                                    icon = CinedorIcons.ClosedCaption,
+                                    label = "CC",
+                                    active = selectedCaption != null,
+                                    onClick = {
+                                        interactionTick++
+                                        settingsDrawerOpen = true
+                                    },
+                                    testTag = "player_caption_button"
+                                )
                             }
-
-                            // Lock screen toggle in Fullscreen mode
-                            TopOverlayActionItem(
-                                icon = CinedorIcons.LockOpen,
-                                label = "Lock",
-                                active = false,
-                                onClick = {
-                                    isLocked = true
-                                    controlsVisible = true
-                                    interactionTick++
-                                },
-                                testTag = "player_lock_button"
-                            )
                         }
+
+                        // Lock Controls button
+                        GlassTopIconButton(
+                            icon = CinedorIcons.LockOpen,
+                            contentDescription = "Lock screen",
+                            active = false,
+                            onClick = {
+                                isLocked = true
+                                controlsVisible = true
+                                statusToastText = "Controls Locked"
+                                statusToastTick++
+                                interactionTick++
+                            },
+                            testTag = "player_lock_button"
+                        )
+
+                        // Smart Settings Drawer Trigger (Brightness/Sound Sliders, Speed, Quality, CC, Sleep Timer)
+                        GlassTopIconButton(
+                            icon = CinedorIcons.Tune,
+                            contentDescription = "Smart player settings",
+                            active = playbackSpeed != 1.0f || sleepRemainingSec > 0,
+                            onClick = {
+                                interactionTick++
+                                settingsDrawerOpen = true
+                            },
+                            testTag = "player_settings_button"
+                        )
                     }
                 }
 
-                // Fullscreen Center Transport (-10s • Play/Pause • +10s); Portrait stays clean like MovieBox!
-                if (isFullscreen && !isBuffering) {
+                // CENTER TRANSPORT: Luminous Cinema Controls (-10s • Play/Pause • +10s)
+                if (!isBuffering) {
+                    val sideBtnSize = if (isFullscreen) 54.dp else 44.dp
+                    val centerBtnSize = if (isFullscreen) 68.dp else 56.dp
                     Row(
                         modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(38.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 42.dp else 26.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -489,35 +841,49 @@ internal fun CinedorPlayerControlsOverlay(
                                 onSeekBy(-10_000L)
                             },
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(sideBtnSize)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.36f))
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                 .testTag("player_rewind_10")
                         ) {
                             Icon(
                                 imageVector = CinedorIcons.Replay10,
                                 contentDescription = "Rewind 10 seconds",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(if (isFullscreen) 28.dp else 23.dp)
                             )
                         }
 
-                        IconButton(
-                            onClick = {
-                                interactionTick++
-                                onTogglePlayPause()
-                            },
+                        Box(
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(centerBtnSize)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .testTag("player_center_play_pause")
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.65f),
+                                            Color.Black.copy(alpha = 0.48f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = 1.6.dp,
+                                    brush = Brush.linearGradient(CinedorGradientColors),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    interactionTick++
+                                    onTogglePlayPause()
+                                }
+                                .testTag("player_center_play_pause"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) CinedorIcons.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = Color.White,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(if (isFullscreen) 38.dp else 32.dp)
                             )
                         }
 
@@ -527,170 +893,315 @@ internal fun CinedorPlayerControlsOverlay(
                                 onSeekBy(10_000L)
                             },
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(sideBtnSize)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.36f))
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                 .testTag("player_forward_10")
                         ) {
                             Icon(
                                 imageVector = CinedorIcons.Forward10,
                                 contentDescription = "Forward 10 seconds",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(if (isFullscreen) 28.dp else 23.dp)
                             )
                         }
                     }
                 }
 
-                // Bottom Gradient Scrim + Single Sleek MovieBox Control Bar:
-                // [Play/Pause] [━━●━━━━━━] [00:04/1:04:49] [Aspect] [Fullscreen]
-                Row(
+                // BOTTOM CONTROL DECK: Emerald Gradient Seekbar + Timestamps + Next Ep + Aspect + Fullscreen
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.88f)
+                                )
                             )
                         )
                         .padding(
-                            start = if (isFullscreen) 14.dp else 4.dp,
-                            end = if (isFullscreen) 14.dp else 4.dp,
-                            top = 18.dp,
+                            start = if (isFullscreen) 18.dp else 8.dp,
+                            end = if (isFullscreen) 14.dp else 6.dp,
+                            top = 14.dp,
                             bottom = if (isFullscreen) 12.dp else 4.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        )
                 ) {
-                    IconButton(
-                        onClick = {
-                            interactionTick++
-                            onTogglePlayPause()
-                        },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("player_play_pause")
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) CinedorIcons.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
+                    // Subtle Gesture Hint Strip in Fullscreen (Brightness left • Hold 2x • Sound right)
+                    if (isFullscreen) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Swipe Left: Brightness • Hold: 2x Speed • Swipe Right: Sound",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = Color.White.copy(alpha = 0.56f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (hasNextEpisode) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = CinedorEmerald.copy(alpha = 0.20f),
+                                    onClick = {
+                                        interactionTick++
+                                        onNextEpisode()
+                                    },
+                                    modifier = Modifier
+                                        .border(1.dp, CinedorEmerald.copy(alpha = 0.55f), CircleShape)
+                                        .testTag("player_next_episode_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Next Ep",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = CinedorPink
+                                        )
+                                        Icon(
+                                            imageVector = CinedorIcons.SkipNext,
+                                            contentDescription = "Next episode",
+                                            tint = CinedorPink,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    SleekVideoSeekBar(
-                        positionMs = effectivePos,
-                        bufferedMs = bufferedPositionMs,
-                        durationMs = safeDuration,
-                        isScrubbing = isScrubbing,
-                        onScrubStart = { targetMs ->
-                            isScrubbing = true
-                            scrubPositionMs = targetMs
-                            interactionTick++
-                        },
-                        onScrubMove = { targetMs ->
-                            scrubPositionMs = targetMs
-                        },
-                        onScrubEnd = { targetMs ->
-                            isScrubbing = false
-                            onSeekTo(targetMs)
-                            interactionTick++
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                    )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Text(
-                        text = "${formatPlayerTime(effectivePos)}/${formatPlayerTime(safeDuration)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = Color.White.copy(alpha = 0.94f),
-                        maxLines = 1
-                    )
-
-                    Spacer(modifier = Modifier.width(2.dp))
-
-                    IconButton(
-                        onClick = {
-                            interactionTick++
-                            val nextIdx = (resizeOption.ordinal + 1) % VideoResizeOption.entries.size
-                            resizeToastText = "Display: ${VideoResizeOption.entries[nextIdx].label}"
-                            resizeToastTick++
-                            onCycleResize()
-                        },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .testTag("player_resize_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = CinedorIcons.AspectRatio,
-                            contentDescription = "Change aspect ratio",
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                        IconButton(
+                            onClick = {
+                                interactionTick++
+                                onTogglePlayPause()
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("player_play_pause")
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) CinedorIcons.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(25.dp)
+                            )
+                        }
 
-                    IconButton(
-                        onClick = {
-                            interactionTick++
-                            onToggleFullscreen()
-                        },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .testTag("player_fullscreen_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFullscreen) CinedorIcons.FullscreenExit else CinedorIcons.Fullscreen,
-                            contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                        SleekVideoSeekBar(
+                            positionMs = effectivePos,
+                            bufferedMs = bufferedPositionMs,
+                            durationMs = safeDuration,
+                            isScrubbing = isScrubbing,
+                            onScrubStart = { targetMs ->
+                                isScrubbing = true
+                                scrubPositionMs = targetMs
+                                interactionTick++
+                            },
+                            onScrubMove = { targetMs ->
+                                scrubPositionMs = targetMs
+                            },
+                            onScrubEnd = { targetMs ->
+                                isScrubbing = false
+                                onSeekTo(targetMs)
+                                interactionTick++
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
                         )
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Text(
+                            text = "${formatPlayerTime(effectivePos)} / ${formatPlayerTime(safeDuration)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = Color.White.copy(alpha = 0.94f),
+                            maxLines = 1
+                        )
+
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        IconButton(
+                            onClick = {
+                                interactionTick++
+                                val nextIdx = (resizeOption.ordinal + 1) % VideoResizeOption.entries.size
+                                val nextMode = VideoResizeOption.entries[nextIdx]
+                                statusToastText = "Display: ${nextMode.label}"
+                                statusToastTick++
+                                onSelectResize(nextMode)
+                            },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("player_resize_button")
+                        ) {
+                            Icon(
+                                imageVector = CinedorIcons.AspectRatio,
+                                contentDescription = "Change aspect ratio",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                interactionTick++
+                                onToggleFullscreen()
+                            },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("player_fullscreen_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isFullscreen) CinedorIcons.FullscreenExit else CinedorIcons.Fullscreen,
+                                contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                                tint = Color.White,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+
+        // In-Player Smart Settings Drawer (Brightness, Sound, Speed, Quality, CC, Fit, Sleep Timer)
+        SmartPlayerSettingsDrawer(
+            visible = settingsDrawerOpen && !isLocked,
+            isFullscreen = isFullscreen,
+            brightnessLevel = brightnessLevel,
+            volumeLevel = volumeLevel,
+            playbackSpeed = playbackSpeed,
+            resizeOption = resizeOption,
+            sleepTimerMinutes = sleepTimerMinutes,
+            sleepRemainingSec = sleepRemainingSec,
+            streams = streams,
+            selectedStream = selectedStream,
+            captions = captions,
+            selectedCaption = selectedCaption,
+            onBrightnessChange = { next ->
+                brightnessLevel = next
+                applyWindowBrightness(activity, next)
+            },
+            onVolumeChange = { next ->
+                volumeLevel = next
+                if (next > 0.02f) lastNonZeroVolume = next
+                applyNormalizedVolume(audioManager, next)
+            },
+            onSelectSpeed = { spd ->
+                onSelectSpeed(spd)
+                statusToastText = "Speed: ${spd}x"
+                statusToastTick++
+            },
+            onSelectResize = { mode ->
+                onSelectResize(mode)
+                statusToastText = "Display: ${mode.label}"
+                statusToastTick++
+            },
+            onSelectSleepTimer = { mins ->
+                onSelectSleepTimer(mins)
+                statusToastText = if (mins == 0) "Sleep Timer: Off" else "Sleep Timer: ${mins}m"
+                statusToastTick++
+            },
+            onSelectStream = onSelectStream,
+            onSelectCaption = onSelectCaption,
+            onDismiss = {
+                settingsDrawerOpen = false
+                interactionTick++
+            }
+        )
     }
 }
 
 @Composable
-private fun TopOverlayActionItem(
+private fun GlassTopIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(
+                if (active) CinedorEmerald.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (active) CinedorEmerald.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                shape = CircleShape
+            )
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) CinedorPink else Color.White,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+@Composable
+private fun GlassTopPillButton(
     icon: ImageVector,
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     testTag: String
 ) {
-    val tint = if (active) CinedorPink else Color.White
-    Column(
+    Surface(
+        shape = CircleShape,
+        color = if (active) CinedorEmerald.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f),
+        onClick = onClick,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .border(
+                width = 1.dp,
+                color = if (active) CinedorEmerald.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                shape = CircleShape
+            )
+            .testTag(testTag)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            color = tint.copy(alpha = 0.92f),
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) CinedorPink else Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                ),
+                color = if (active) CinedorPink else Color.White,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -761,14 +1272,14 @@ private fun SleekVideoSeekBar(
                 .fillMaxHeight()
         ) {
             val centerY = size.height / 2f
-            val trackHeight = if (isScrubbing) 4.5.dp.toPx() else 2.8.dp.toPx()
-            val thumbRadius = if (isScrubbing) 7.5.dp.toPx() else 5.5.dp.toPx()
+            val trackHeight = if (isScrubbing) 5.dp.toPx() else 3.2.dp.toPx()
+            val thumbRadius = if (isScrubbing) 8.dp.toPx() else 5.8.dp.toPx()
             val trackTop = centerY - trackHeight / 2f
             val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
             // Unplayed track
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.28f),
+                color = Color.White.copy(alpha = 0.24f),
                 topLeft = Offset(0f, trackTop),
                 size = Size(size.width, trackHeight),
                 cornerRadius = corner
@@ -778,39 +1289,39 @@ private fun SleekVideoSeekBar(
             val bufWidth = (size.width * bufferedFraction).coerceIn(0f, size.width)
             if (bufWidth > 0f) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.48f),
+                    color = Color.White.copy(alpha = 0.44f),
                     topLeft = Offset(0f, trackTop),
                     size = Size(bufWidth, trackHeight),
                     cornerRadius = corner
                 )
             }
 
-            // Played track (crisp white with subtle Cinedor accent glow while scrubbing)
+            // Played track (signature CineDrop Neon Emerald gradient)
             val playedWidth = (size.width * progressFraction).coerceIn(0f, size.width)
             if (playedWidth > 0f) {
                 drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = if (isScrubbing) listOf(CinedorMagenta, CinedorPink, Color.White)
-                        else listOf(Color.White.copy(alpha = 0.92f), Color.White)
-                    ),
+                    brush = Brush.horizontalGradient(colors = CinedorGradientColors),
                     topLeft = Offset(0f, trackTop),
                     size = Size(playedWidth, trackHeight),
                     cornerRadius = corner
                 )
             }
 
-            // Crisp white circular thumb
+            // Luminous thumb with subtle emerald glow
             val thumbX = playedWidth.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
-            if (isScrubbing) {
-                drawCircle(
-                    color = CinedorMagenta.copy(alpha = 0.35f),
-                    radius = thumbRadius * 1.65f,
-                    center = Offset(thumbX, centerY)
-                )
-            }
+            drawCircle(
+                color = CinedorEmerald.copy(alpha = if (isScrubbing) 0.42f else 0.24f),
+                radius = thumbRadius * if (isScrubbing) 1.8f else 1.45f,
+                center = Offset(thumbX, centerY)
+            )
             drawCircle(
                 color = Color.White,
                 radius = thumbRadius,
+                center = Offset(thumbX, centerY)
+            )
+            drawCircle(
+                color = ObsidianBackground.copy(alpha = 0.2f),
+                radius = thumbRadius * 0.35f,
                 center = Offset(thumbX, centerY)
             )
         }

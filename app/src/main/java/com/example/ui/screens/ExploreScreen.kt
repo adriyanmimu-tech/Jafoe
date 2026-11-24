@@ -888,8 +888,8 @@ fun ExploreScreen(
                                 ) {
                                     val filterSpecs = listOf(
                                         Triple(ContentSource.ALL, "All (${allList.size})", "source_filter_all"),
-                                        Triple(ContentSource.MOVIEBOX, "MovieBox ($mbCount)", "source_filter_moviebox"),
-                                        Triple(ContentSource.MOVIELINKBD, "MovieLinkBD ($mlbdCount)", "source_filter_movielinkbd")
+                                        Triple(ContentSource.MOVIEBOX, "Server 1 ($mbCount)", "source_filter_moviebox"),
+                                        Triple(ContentSource.MOVIELINKBD, "Server 2 ($mlbdCount)", "source_filter_movielinkbd")
                                     )
                                     items(filterSpecs) { (src, label, tag) ->
                                         val selected = state.resultSourceFilter == src
@@ -934,7 +934,7 @@ fun ExploreScreen(
                                         "No titles matched"
                                     },
                                     subtitle = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
-                                        "Tap \"All (${allList.size})\" above to view results from the other site."
+                                        "Tap \"All (${allList.size})\" above to view results from all servers."
                                     } else {
                                         "Try another keyword or tap Back to Charts to explore trending titles."
                                     }

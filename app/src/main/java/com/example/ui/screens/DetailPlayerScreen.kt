@@ -149,12 +149,15 @@ fun DetailPlayerScreen(
     onStreamExhausted: (StreamOption, Int?) -> Boolean
 ) {
     val context = LocalContext.current
+    val appName = stringResource(R.string.app_name)
     var isFullscreen by remember { mutableStateOf(false) }
     var infoExpanded by remember { mutableStateOf(false) }
     var subtitlesExpanded by remember { mutableStateOf(false) }
     var allEpisodesExpanded by remember { mutableStateOf(false) }
     var languageSheetVisible by remember { mutableStateOf(false) }
+    var resourceInfoDialogVisible by remember { mutableStateOf(false) }
     var sportsChannelDropdownExpanded by remember { mutableStateOf(false) }
+    var qualityDropdownExpanded by remember { mutableStateOf(false) }
     var seasonDropdownExpanded by remember { mutableStateOf(false) }
     var downloadSheetVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
@@ -231,6 +234,24 @@ fun DetailPlayerScreen(
                     append(" • S${state.selectedSeason} E${state.selectedEpisode}")
                 }
             }
+            val nextEpisodeTarget = remember(detailForTitle, state.selectedSeason, state.selectedEpisode) {
+                val seasons = detailForTitle?.seasons.orEmpty()
+                if (seasons.isEmpty()) return@remember null
+                val curSeasonIdx = seasons.indexOfFirst { it.seasonNumber == state.selectedSeason }
+                if (curSeasonIdx < 0) return@remember null
+                val curEps = seasons[curSeasonIdx].episodes
+                val curEpIdx = curEps.indexOfFirst { it.episode == state.selectedEpisode }
+                when {
+                    curEpIdx >= 0 && curEpIdx + 1 < curEps.size -> {
+                        val nextEp = curEps[curEpIdx + 1]
+                        nextEp.season to nextEp.episode
+                    }
+                    curSeasonIdx + 1 < seasons.size -> {
+                        seasons[curSeasonIdx + 1].episodes.firstOrNull()?.let { it.season to it.episode }
+                    }
+                    else -> null
+                }
+            }
             when {
                 activeStream != null -> {
                     CinePulseVideoPlayer(
@@ -250,6 +271,12 @@ fun DetailPlayerScreen(
                         onProgressUpdate = onProgressUpdate,
                         onStreamExhausted = onStreamExhausted,
                         onRefreshStream = onRetryStream,
+                        hasNextEpisode = nextEpisodeTarget != null,
+                        onNextEpisode = {
+                            nextEpisodeTarget?.let { (nextS, nextE) ->
+                                onSelectEpisode(nextS, nextE)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -536,7 +563,7 @@ fun DetailPlayerScreen(
                                 onClick = {
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "Watch ${displayItem.title} on Cinedor!")
+                                        putExtra(Intent.EXTRA_TEXT, "Watch ${displayItem.title} on $appName!")
                                     }
                                     context.startActivity(Intent.createChooser(sendIntent, "Share via"))
                                 },
@@ -632,19 +659,44 @@ fun DetailPlayerScreen(
                             text = if (isSportsLiveItem) "Live Channels" else "Resources",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp
+                                fontSize = 18.sp
                             ),
                             color = TextPrimary
                         )
+                        val resourceSubtitle = when {
+                            isSportsLiveItem -> "Live Sports Feed"
+                            isPlayingOfflineNow -> "Saved Offline"
+                            !detail?.uploadedBy.isNullOrBlank() -> "Uploaded by ${detail?.uploadedBy}"
+                            else -> "Original Resource"
+                        }
                         Text(
-                            text = if (isSportsLiveItem) {
-                                "Live Sports Feed"
-                            } else {
-                                "Streamed via ${(detail?.item ?: item).source.uppercase()}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                            text = resourceSubtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (!isSportsLiveItem) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .border(1.1.dp, TextSecondary.copy(alpha = 0.72f), CircleShape)
+                                    .clickable { resourceInfoDialogVisible = true }
+                                    .testTag("detail_resources_info_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "?",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = TextSecondary
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -729,7 +781,7 @@ fun DetailPlayerScreen(
                                 }
                             }
                         } else {
-                            // Exact MovieBox Language / Dub Selector ("Hindi dub ⌄" / "Original Audio ⌄")
+                            // Language / Original Audio Selector ("Original Audio ⌄" / "Hindi dub ⌄")
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color(0xFF13161C),
@@ -757,6 +809,71 @@ fun DetailPlayerScreen(
                                         tint = TextSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
+                                }
+                            }
+
+                            // Original Resource Quality / Stream Selector
+                            if (state.streams.size > 1 && !isPlayingOfflineNow) {
+                                Box {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ObsidianSurface,
+                                        modifier = Modifier
+                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                            .clickable { qualityDropdownExpanded = true }
+                                            .testTag("detail_resource_quality_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = CinedorIcons.HighQuality,
+                                                contentDescription = null,
+                                                tint = CinedorPink,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = state.selectedStream?.quality?.ifBlank { "HD" } ?: "Quality",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                                color = TextPrimary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = "Select quality",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = qualityDropdownExpanded,
+                                        onDismissRequest = { qualityDropdownExpanded = false },
+                                        modifier = Modifier.background(ObsidianCard)
+                                    ) {
+                                        state.streams.forEach { opt ->
+                                            val cleanLbl = com.example.data.model.BrandSanitizer.cleanStreamLabel(
+                                                raw = opt.label,
+                                                quality = opt.quality,
+                                                format = opt.format
+                                            )
+                                            val selected = state.selectedStream?.url == opt.url
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = cleanLbl,
+                                                        color = if (selected) CinedorMagenta else TextPrimary,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                onClick = {
+                                                    qualityDropdownExpanded = false
+                                                    onSelectStream(opt)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -836,7 +953,82 @@ fun DetailPlayerScreen(
                         }
                     }
 
-                    // Exact MovieBox Square Episode Row ("All" | "01" | "02" | "03"...) + Expandable Full Episode Grid
+                    // Original Movie Resource Banner Card (matching screenshot: full-width teal-emerald gradient card with cyan->emerald text)
+                    if (!isSportsLiveItem && (currentSeason == null || currentSeason.episodes.isEmpty())) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val displayItemForResource = detail?.item ?: item
+                        val baseResTitle = detail?.resourceTitle?.takeIf { it.isNotBlank() }
+                            ?: displayItemForResource.title
+                        val hasBrackets = baseResTitle.contains("[") && baseResTitle.contains("]")
+                        val resourceBannerText = remember(baseResTitle, activeDub.label, state.selectedStream?.quality, displayItemForResource.qualityBadge) {
+                            if (hasBrackets) {
+                                baseResTitle
+                            } else {
+                                buildString {
+                                    append(baseResTitle)
+                                    val langTag = activeDub.label
+                                        .removeSuffix(" dub")
+                                        .removeSuffix(" Dub")
+                                        .takeIf { it.isNotBlank() && !it.equals("Original Audio", ignoreCase = true) }
+                                    if (!langTag.isNullOrBlank()) {
+                                        append(" [$langTag]")
+                                    }
+                                    val qualTag = state.selectedStream?.quality?.takeIf { it.isNotBlank() }
+                                        ?: displayItemForResource.qualityBadge.takeIf { it.isNotBlank() }
+                                    if (!qualTag.isNullOrBlank()) {
+                                        append("[$qualTag]")
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF0E2A36),
+                                            Color(0xFF0E342D),
+                                            Color(0xFF103E26)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = 0.9.dp,
+                                    color = Color(0xFF00E676).copy(alpha = 0.24f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    if (state.streams.size > 1 && !isPlayingOfflineNow) {
+                                        qualityDropdownExpanded = true
+                                    } else {
+                                        onRetryStream()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .testTag("detail_original_resource_card")
+                        ) {
+                            Text(
+                                text = resourceBannerText,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.5.sp,
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF29B6F6),
+                                            Color(0xFF1CE0A8),
+                                            Color(0xFF00E676)
+                                        )
+                                    )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Square Episode Row ("All" | "01" | "02" | "03"...) + Expandable Full Episode Grid
                     if (currentSeason != null && currentSeason.episodes.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1243,7 +1435,34 @@ fun DetailPlayerScreen(
         }
     }
 
-    // Exact Reference "Select language" Modal Sheet (matches Screenshot 3!)
+    // Resource Info Dialog when tapping (?) next to Resources
+    if (resourceInfoDialogVisible) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { resourceInfoDialogVisible = false },
+            containerColor = ObsidianSurface,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = "About Resources",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Resources show the original media file and audio track currently loaded for playback. Use the language or quality selector to switch audio tracks or resolutions anytime.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { resourceInfoDialogVisible = false }) {
+                    Text("Got it", color = CinedorMagenta, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // "Select language" Modal Sheet
     if (languageSheetVisible) {
         val detailForDubs: MediaDetail? = (state.detailState as? UiState.Success)?.data
         val sheetDubs = remember(detailForDubs, item) {
@@ -1519,8 +1738,13 @@ fun DetailPlayerScreen(
                                             )
                                         }
                                         Column {
+                                            val cleanDownloadLabel = com.example.data.model.BrandSanitizer.cleanStreamLabel(
+                                                raw = opt.label,
+                                                quality = opt.quality,
+                                                format = opt.format
+                                            )
                                             Text(
-                                                text = opt.label.ifBlank { "${opt.quality} MP4" },
+                                                text = cleanDownloadLabel,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                                 color = TextPrimary,
                                                 maxLines = 1,

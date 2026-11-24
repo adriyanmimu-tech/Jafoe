@@ -337,9 +337,9 @@ class CinePulseViewModel(
             val active = apiClient.isApiKeyConfigured
             _isDualSiteActive.value = true
             _toastMessage.value = if (active) {
-                "Worker + Dual-Site Direct active (MovieBox + MovieLinkBD)"
+                "Cloud + Multi-Server Direct active"
             } else {
-                "Dual-Site Direct active (MovieBox + MovieLinkBD)"
+                "Multi-Server Direct active"
             }
             loadHome(forceRefresh = true)
             loadExploreMetadata()
@@ -352,9 +352,9 @@ class CinePulseViewModel(
         viewModelScope.launch {
             preferencesRepository.setSource(source)
             _toastMessage.value = when (source) {
-                ContentSource.ALL -> "Source: All (MovieBox + MovieLinkBD)"
-                ContentSource.MOVIEBOX -> "Source: MovieBox"
-                ContentSource.MOVIELINKBD -> "Source: MovieLinkBD"
+                ContentSource.ALL -> "Catalog: All Servers"
+                ContentSource.MOVIEBOX -> "Catalog: Server 1"
+                ContentSource.MOVIELINKBD -> "Catalog: Server 2"
             }
             delay(60)
             loadHome(forceRefresh = true)
@@ -676,7 +676,7 @@ class CinePulseViewModel(
                 else -> com.example.data.model.MediaCategoryType.MOVIE
             }
             if (!apiClient.isApiKeyConfigured) {
-                _toastMessage.value = "MovieLinkBD requires CINEPULSE_API_KEY in Secrets or Admin Panel"
+                _toastMessage.value = "Direct link requires API key in Settings"
                 return
             }
             openMediaDetail(

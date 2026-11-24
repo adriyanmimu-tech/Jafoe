@@ -386,7 +386,7 @@ class CinePulseApiClient(
                 } else {
                     throw CinePulseApiException(
                         message = if (source == ContentSource.MOVIELINKBD) {
-                            "Unable to reach MovieLinkBD right now. Please tap Retry or switch source."
+                            "Unable to reach Server 2 right now. Please tap Retry or switch server."
                         } else {
                             "Unable to reach CineDrop servers right now. Please tap Retry."
                         },
@@ -1174,12 +1174,12 @@ class CinePulseApiClient(
                 }.getOrNull()
                 if (parsed != null && parsed.first.isNotEmpty()) {
                     val labeled = parsed.first.map { opt ->
-                        val tagged = if (isMovieLinkBdItem && !opt.label.contains("MLBD", ignoreCase = true) && !opt.label.contains("MovieLink", ignoreCase = true)) {
-                            opt.copy(label = "${opt.quality} • MovieLinkBD")
-                        } else {
-                            opt
-                        }
-                        decorateStream(tagged)
+                        val cleanLbl = com.example.data.model.BrandSanitizer.cleanStreamLabel(
+                            raw = opt.label,
+                            quality = opt.quality,
+                            format = opt.format
+                        )
+                        decorateStream(opt.copy(label = cleanLbl))
                     }
                     mergedWorkerStreams.addAll(labeled)
                     mergedWorkerCaptions.addAll(parsed.second)
@@ -1389,13 +1389,13 @@ class CinePulseApiClient(
             runCatching {
                 val (body, latency) = getJson("/api/v1/status")
                 val status = CinePulseJsonParser.parseStatus(body, latency)
-                status.copy(statusText = "CinePulse Edge • ${status.statusText}")
+                status.copy(statusText = "CineDrop Cloud • ${status.statusText}")
             }.getOrNull()
         } else {
             null
         }
         return workerStatus ?: movieBoxDirect.ping().copy(
-            statusText = "Dual-Site Direct Active (MovieBox + MovieLinkBD)"
+            statusText = "Multi-Server Direct Engine Active"
         )
     }
 }

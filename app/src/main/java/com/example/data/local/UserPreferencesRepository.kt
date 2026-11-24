@@ -1,0 +1,100 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.ContentLanguage
+import com.example.data.model.ContentSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.cinePulseDataStore by preferencesDataStore(name = "cinepulse_prefs")
+
+data class UserPreferences(
+    val source: ContentSource = ContentSource.ALL,
+    val language: ContentLanguage = ContentLanguage.EN,
+    val safeMode: Boolean = true,
+    val customApiKey: String = "",
+    val remoteConfigUrl: String = "",
+    val hasLocalSourceOverride: Boolean = false,
+    val recentSearches: List<String> = emptyList()
+)
+
+class UserPreferencesRepository(context: Context) {
+    private val dataStore = context.applicationContext.cinePulseDataStore
+
+    private object Keys {
+        val SOURCE = stringPreferencesKey("content_source")
+        val LANGUAGE = stringPreferencesKey("content_language")
+        val SAFE_MODE = booleanPreferencesKey("safe_mode")
+        val CUSTOM_API_KEY = stringPreferencesKey("custom_cinepulse_api_key")
+        val REMOTE_CONFIG_URL = stringPreferencesKey("remote_config_url")
+        val HAS_LOCAL_SOURCE_OVERRIDE = booleanPreferencesKey("has_local_source_override")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches_list")
+    }
+
+    val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
+        val rawRecent = prefs[Keys.RECENT_SEARCHES].orEmpty()
+        val parsedRecent = if (rawRecent.isBlank()) {
+            emptyList()
+        } else {
+            rawRecent.split("\u001F").map { it.trim() }.filter { it.isNotBlank() }
+        }
+        UserPreferences(
+            source = ContentSource.fromApi(prefs[Keys.SOURCE]),
+            language = ContentLanguage.fromCode(prefs[Keys.LANGUAGE]),
+            safeMode = prefs[Keys.SAFE_MODE] ?: true,
+            customApiKey = prefs[Keys.CUSTOM_API_KEY].orEmpty(),
+            remoteConfigUrl = prefs[Keys.REMOTE_CONFIG_URL].orEmpty(),
+            hasLocalSourceOverride = prefs[Keys.HAS_LOCAL_SOURCE_OVERRIDE] ?: false,
+            recentSearches = parsedRecent
+        )
+    }
+
+    suspend fun setSource(source: ContentSource, markLocalOverride: Boolean = true) {
+        dataStore.edit {
+            it[Keys.SOURCE] = source.apiValue
+            it[Keys.HAS_LOCAL_SOURCE_OVERRIDE] = markLocalOverride
+        }
+    }
+
+    suspend fun clearLocalSourceOverride() {
+        dataStore.edit { it[Keys.HAS_LOCAL_SOURCE_OVERRIDE] = false }
+    }
+
+    suspend fun setLanguage(language: ContentLanguage) {
+        dataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setSafeMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.SAFE_MODE] = enabled }
+    }
+
+    suspend fun setCustomApiKey(apiKey: String) {
+        dataStore.edit { it[Keys.CUSTOM_API_KEY] = apiKey.trim() }
+    }
+
+    suspend fun setRemoteConfigUrl(url: String) {
+        dataStore.edit { it[Keys.REMOTE_CONFIG_URL] = url.trim() }
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]
+                .orEmpty()
+                .split("\u001F")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.equals(cleaned, ignoreCase = true) }
+            val updated = (listOf(cleaned) + current).take(12)
+            prefs[Keys.RECENT_SEARCHES] = updated.joinToString("\u001F")
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        dataStore.edit { it.remove(Keys.RECENT_SEARCHES) }
+    }
+}

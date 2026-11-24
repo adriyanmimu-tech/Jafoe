@@ -1,0 +1,20 @@
+{
+  "appName": "Cinedor",
+  "latestVersionCode": 1,
+  "latestVersionName": "1.0",
+  "forceUpdate": false,
+  "updateTitle": "New Cinedor Update Available",
+  "updateMessage": "Faster streaming, offline video downloads, and smoother playback.",
+  "updateUrl": "https://github.com/contactbanglascreen-bit/Cinedor/releases",
+  "maintenanceMode": false,
+  "maintenanceTitle": "Server Upgrade in Progress",
+  "maintenanceMessage": "Cinedor is getting faster servers right now. Please try again in a few minutes.",
+  "noticeEnabled": false,
+  "noticeTitle": "Cinedor Update",
+  "noticeMessage": "",
+  "noticeActionLabel": "",
+  "noticeActionUrl": "",
+  "defaultSource": "",
+  "supportUrl": "",
+  "supportLabel": "Join Community"
+}

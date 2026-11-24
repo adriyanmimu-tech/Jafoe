@@ -128,6 +128,9 @@ fun LibraryProfileScreen(
     onUpdateSafeMode: (Boolean) -> Unit,
     supportLabel: String = "",
     supportUrl: String = "",
+    isCheckingUpdate: Boolean = false,
+    hasUpdateAvailable: Boolean = false,
+    onCheckForUpdates: () -> Unit = {},
     onOpenSecretControl: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -438,6 +441,29 @@ fun LibraryProfileScreen(
                             modifier = Modifier.testTag("safe_mode_switch")
                         )
                     }
+
+                    HorizontalDivider(
+                        color = MeDividerColor,
+                        thickness = 0.7.dp,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+
+                    CleanMeRow(
+                        icon = CinedorIcons.SystemUpdate,
+                        title = stringResource(R.string.check_for_updates),
+                        trailingText = when {
+                            isCheckingUpdate -> stringResource(R.string.checking_updates)
+                            hasUpdateAvailable -> null
+                            else -> "v${BuildConfig.VERSION_NAME}"
+                        },
+                        redPillBadge = if (hasUpdateAvailable && !isCheckingUpdate) {
+                            stringResource(R.string.update_badge_new)
+                        } else {
+                            null
+                        },
+                        onClick = onCheckForUpdates,
+                        testTag = "me_check_updates_row"
+                    )
 
                     HorizontalDivider(
                         color = MeDividerColor,

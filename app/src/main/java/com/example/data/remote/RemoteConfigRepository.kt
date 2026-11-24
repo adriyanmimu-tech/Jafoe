@@ -161,7 +161,7 @@ class RemoteConfigRepository {
     companion object {
         private const val TAG = "RemoteConfigRepo"
         const val DEFAULT_CONFIG_URL =
-            "https://raw.githubusercontent.com/contactbanglascreen-bit/Cinedor/main/config.json"
+            "https://raw.githubusercontent.com/adriyanmimu-tech/Jafoe/main/config.json"
 
         fun sanitizeHttpsUrl(raw: String): String {
             val trimmed = raw.trim()

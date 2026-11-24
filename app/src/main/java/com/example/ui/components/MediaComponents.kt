@@ -40,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +58,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.Coil
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
@@ -108,20 +112,45 @@ fun HeroBannerCarousel(
         }
     }
 
+    val context = LocalContext.current
     val currentItem = banners[pagerState.currentPage.coerceIn(0, banners.lastIndex)]
+
+    // Pre-warm the next 2 hero banners into Coil memory + disk cache for instant 0ms slide transitions
+    LaunchedEffect(pagerState.currentPage, banners) {
+        if (banners.size > 1) {
+            val loader = Coil.imageLoader(context)
+            listOf(1, 2).forEach { offset ->
+                val nextBanner = banners[(pagerState.currentPage + offset) % banners.size]
+                val nextUrl = nextBanner.backdropUrl.ifBlank { nextBanner.posterUrl }.trim()
+                if (nextUrl.isNotBlank()) {
+                    loader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(nextUrl)
+                            .size(1080, 640)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(false)
+                            .allowHardware(true)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                    )
+                }
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(352.dp)
     ) {
-        // Full-bleed Ultra-HD Hero Artwork synced with active card
+        // Full-bleed HD Hero Artwork synced with active card (32-bit ARGB_8888 + fast hardware decode)
         CinedorPosterImage(
             primaryUrl = currentItem.backdropUrl,
             fallbackUrl = currentItem.posterUrl,
             title = currentItem.title,
-            targetWidthPx = 1440,
-            targetHeightPx = 960,
+            targetWidthPx = 1080,
+            targetHeightPx = 640,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
@@ -264,8 +293,8 @@ fun HeroBannerCarousel(
                     primaryUrl = item.posterUrl,
                     fallbackUrl = item.backdropUrl,
                     title = item.title,
-                    targetWidthPx = 320,
-                    targetHeightPx = 460,
+                    targetWidthPx = 180,
+                    targetHeightPx = 260,
                     showTitleOnError = false,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -313,75 +342,65 @@ fun CinedorPosterImage(
     primaryUrl: String,
     fallbackUrl: String = "",
     title: String,
-    targetWidthPx: Int = 540,
-    targetHeightPx: Int = 810,
+    targetWidthPx: Int = 360,
+    targetHeightPx: Int = 540,
     showTitleOnError: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val resolvedPrimary = primaryUrl.trim()
     val resolvedFallback = fallbackUrl.trim().takeIf { it.isNotBlank() && it != resolvedPrimary }.orEmpty()
-    val effectiveUrl = resolvedPrimary.ifBlank { resolvedFallback }
+    val initialUrl = resolvedPrimary.ifBlank { resolvedFallback }
 
-    if (effectiveUrl.isBlank()) {
+    if (initialUrl.isBlank()) {
         PosterErrorPlaceholder(title = title, showTitle = showTitleOnError, modifier = modifier)
         return
     }
 
-    val request = remember(effectiveUrl, targetWidthPx, targetHeightPx) {
+    var useFallback by remember(resolvedPrimary, resolvedFallback) { mutableStateOf(false) }
+    var imageState by remember(resolvedPrimary, resolvedFallback) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+
+    val activeUrl = if (useFallback && resolvedFallback.isNotBlank()) resolvedFallback else initialUrl
+    val useFastRgb565 = targetWidthPx <= 420
+
+    val request = remember(activeUrl, targetWidthPx, targetHeightPx, useFastRgb565) {
         ImageRequest.Builder(context)
-            .data(effectiveUrl)
+            .data(activeUrl)
             .size(targetWidthPx, targetHeightPx)
-            .precision(Precision.EXACT)
-            .allowRgb565(false)
+            .precision(Precision.INEXACT)
+            .allowRgb565(useFastRgb565)
             .allowHardware(true)
-            .crossfade(140)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(80)
             .build()
     }
 
-    SubcomposeAsyncImage(
-        model = request,
-        contentDescription = title,
-        contentScale = ContentScale.Crop,
-        loading = {
-            PosterLoadingShimmer(modifier = Modifier.fillMaxSize())
-        },
-        error = {
-            if (resolvedPrimary.isNotBlank() && resolvedFallback.isNotBlank()) {
-                val fallbackReq = remember(resolvedFallback, targetWidthPx, targetHeightPx) {
-                    ImageRequest.Builder(context)
-                        .data(resolvedFallback)
-                        .size(targetWidthPx, targetHeightPx)
-                        .precision(Precision.EXACT)
-                        .allowRgb565(false)
-                        .allowHardware(true)
-                        .crossfade(140)
-                        .build()
-                }
-                SubcomposeAsyncImage(
-                    model = fallbackReq,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    loading = { PosterLoadingShimmer(modifier = Modifier.fillMaxSize()) },
-                    error = {
-                        PosterErrorPlaceholder(
-                            title = title,
-                            showTitle = showTitleOnError,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                PosterErrorPlaceholder(
-                    title = title,
-                    showTitle = showTitleOnError,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        },
-        modifier = modifier
-    )
+    Box(modifier = modifier.background(ObsidianSurfaceVariant)) {
+        if (imageState is AsyncImagePainter.State.Error && (useFallback || resolvedFallback.isBlank())) {
+            PosterErrorPlaceholder(
+                title = title,
+                showTitle = showTitleOnError,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            AsyncImage(
+                model = request,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Error && !useFallback && resolvedPrimary.isNotBlank() && resolvedFallback.isNotBlank()) {
+                        useFallback = true
+                    } else {
+                        imageState = state
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
 }
 
 @Composable
@@ -483,8 +502,8 @@ fun PosterCard(
                     primaryUrl = item.posterUrl,
                     fallbackUrl = item.backdropUrl,
                     title = item.title,
-                    targetWidthPx = 480,
-                    targetHeightPx = 720,
+                    targetWidthPx = 360,
+                    targetHeightPx = 540,
                     modifier = Modifier.fillMaxSize()
                 )
 

@@ -93,14 +93,15 @@ class MainActivity : ComponentActivity() {
             val imageOkHttp = OkHttpClient.Builder()
                 .dispatcher(
                     Dispatcher().apply {
-                        maxRequests = 64
-                        maxRequestsPerHost = 24
+                        maxRequests = 96
+                        maxRequestsPerHost = 32
                     }
                 )
-                .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+                .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+                .dns(MovieBoxDirectClient.TENGINE_CDN_DNS)
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(12, TimeUnit.SECONDS)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
                 .addInterceptor { chain ->
                     val orig = chain.request()
@@ -131,7 +132,7 @@ class MainActivity : ComponentActivity() {
 
             ImageLoader.Builder(applicationContext)
                 .okHttpClient(imageOkHttp)
-                .allowRgb565(false)
+                .allowRgb565(true)
                 .allowHardware(true)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
@@ -145,7 +146,7 @@ class MainActivity : ComponentActivity() {
                         .build()
                 }
                 .respectCacheHeaders(false)
-                .crossfade(140)
+                .crossfade(80)
                 .build()
         }
 
@@ -273,6 +274,7 @@ fun CinedorMainShell() {
                     onSelectEpisode = { se, ep -> viewModel.selectEpisode(se, ep) },
                     onSelectStream = { viewModel.selectStreamOption(it) },
                     onSelectCaption = { viewModel.selectCaptionTrack(it) },
+                    onSelectDub = { viewModel.switchDubLanguage(it) },
                     onDownloadStream = { viewModel.startOfflineDownload(it) },
                     onPlayOffline = { viewModel.openOfflineDownload(it) },
                     onViewDownloads = {
@@ -491,6 +493,9 @@ fun CinedorMainShell() {
                                 onUpdateSafeMode = { viewModel.updateSafeMode(it) },
                                 supportLabel = remoteConfig.supportLabel,
                                 supportUrl = remoteConfig.supportUrl,
+                                isCheckingUpdate = remoteConfigState.isLoading,
+                                hasUpdateAvailable = remoteConfig.hasUpdateAvailable,
+                                onCheckForUpdates = { viewModel.checkForAppUpdates() },
                                 onOpenSecretControl = { showSecretControl = true }
                             )
                         }

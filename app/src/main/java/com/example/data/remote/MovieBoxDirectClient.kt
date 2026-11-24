@@ -383,12 +383,14 @@ class MovieBoxDirectClient {
         val trendingDeferred = async { runCatching { getTrending(1, lang, safeMode) }.getOrDefault(emptyList()) }
 
         val parsed = homeDeferred.await()
-        val trending = withTimeoutOrNull(2200L) { trendingDeferred.await() }.orEmpty()
+        val hasPrimaryHome = parsed != null && (parsed.banners.isNotEmpty() || parsed.sections.isNotEmpty())
+        val secondaryWaitMs = if (hasPrimaryHome) 950L else 2400L
+        val trending = withTimeoutOrNull(secondaryWaitMs) { trendingDeferred.await() }.orEmpty()
         val sports = parsed?.sportsMatches.orEmpty().ifEmpty {
-            withTimeoutOrNull(1800L) { sportsDeferred.await() }.orEmpty()
+            withTimeoutOrNull(850L) { sportsDeferred.await() }.orEmpty()
         }
         val upcoming = parsed?.upcomingItems.orEmpty().ifEmpty {
-            withTimeoutOrNull(1800L) { upcomingDeferred.await() }.orEmpty()
+            withTimeoutOrNull(850L) { upcomingDeferred.await() }.orEmpty()
         }
 
         if (parsed != null && (parsed.banners.isNotEmpty() || parsed.sections.isNotEmpty())) {
@@ -597,14 +599,16 @@ class MovieBoxDirectClient {
             else emptyList()
         }
         val commentsDeferred = async {
-            if (item.id.isNotBlank()) runCatching { getComments(item.id) }.getOrDefault(emptyList())
-            else emptyList()
+            if (item.id.isNotBlank()) runCatching { getCommentsWithTotal(item.id, cleanPath) }.getOrDefault(emptyList<CommentItem>() to 0)
+            else emptyList<CommentItem>() to 0
         }
 
         val detail = detailDeferred.await() ?: MediaDetail(item = item)
+        val (commentsList, commentsTotal) = commentsDeferred.await()
         detail.copy(
             related = relatedDeferred.await(),
-            comments = commentsDeferred.await()
+            comments = commentsList,
+            totalCommentsCount = maxOf(commentsTotal, commentsList.size)
         )
     }
 
@@ -745,16 +749,43 @@ class MovieBoxDirectClient {
         }
     }
 
-    suspend fun getComments(subjectId: String): List<CommentItem> {
-        val (body, _) = mbRequest(
-            path = "/wefeed-h5api-bff/post/list/subject",
-            queryParams = mapOf(
-                "id" to subjectId,
-                "page" to "0",
-                "perPage" to "20"
-            )
-        )
-        return CinePulseJsonParser.parseComments(body)
+    suspend fun getComments(subjectId: String): List<CommentItem> =
+        getCommentsWithTotal(subjectId).first
+
+    suspend fun getCommentsWithTotal(
+        subjectId: String,
+        detailPath: String = "movie"
+    ): Pair<List<CommentItem>, Int> {
+        val referer = buildDetailReferer(subjectId, detailPath)
+        val collected = mutableListOf<CommentItem>()
+        var total = 0
+
+        // Try page 1 first (standard MovieBox pagination), then page 0 if empty
+        for (page in listOf("1", "0")) {
+            val res = runCatching {
+                val (body, _) = mbRequest(
+                    path = "/wefeed-h5api-bff/post/list/subject",
+                    queryParams = mapOf(
+                        "id" to subjectId,
+                        "subjectId" to subjectId,
+                        "page" to page,
+                        "perPage" to "30"
+                    ),
+                    referer = referer
+                )
+                CinePulseJsonParser.parseCommentsWithTotal(body)
+            }.getOrNull()
+            if (res != null) {
+                if (res.second > total) total = res.second
+                if (res.first.isNotEmpty()) {
+                    collected.addAll(res.first)
+                    break
+                }
+            }
+        }
+
+        val deduped = collected.distinctBy { "${it.author.lowercase()}|${it.text.take(64).lowercase()}" }
+        return deduped to maxOf(total, deduped.size)
     }
 
     suspend fun ping(): ApiStatusInfo {

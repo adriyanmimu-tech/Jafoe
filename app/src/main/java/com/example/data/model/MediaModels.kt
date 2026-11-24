@@ -154,6 +154,14 @@ data class StaffDetail(
     val works: List<MediaItem> = emptyList()
 )
 
+data class DubOption(
+    val subjectId: String,
+    val label: String,
+    val languageCode: String = "",
+    val detailPath: String = "",
+    val isCurrent: Boolean = false
+)
+
 data class MediaDetail(
     val item: MediaItem,
     val synopsis: String = "",
@@ -162,10 +170,12 @@ data class MediaDetail(
     val seasons: List<SeasonInfo> = emptyList(),
     val cast: List<CastMember> = emptyList(),
     val audioLanguages: List<String> = emptyList(),
+    val dubs: List<DubOption> = emptyList(),
     val streams: List<StreamOption> = emptyList(),
     val captions: List<CaptionTrack> = emptyList(),
     val related: List<MediaItem> = emptyList(),
-    val comments: List<CommentItem> = emptyList()
+    val comments: List<CommentItem> = emptyList(),
+    val totalCommentsCount: Int = 0
 )
 
 data class ReelItem(

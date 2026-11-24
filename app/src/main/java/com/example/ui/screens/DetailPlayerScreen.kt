@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -86,6 +87,7 @@ import com.example.R
 import com.example.data.model.CaptionTrack
 import com.example.data.model.CastMember
 import com.example.data.model.CommentItem
+import com.example.data.model.DubOption
 import com.example.data.model.MediaCategoryType
 import com.example.data.model.MediaDetail
 import com.example.data.model.MediaItem
@@ -134,6 +136,7 @@ fun DetailPlayerScreen(
     onSelectEpisode: (season: Int, episode: Int) -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onSelectDub: (DubOption) -> Unit = {},
     onDownloadStream: (StreamOption) -> Unit = {},
     onPlayOffline: (DownloadedMediaItem) -> Unit = {},
     onViewDownloads: () -> Unit = {},
@@ -150,7 +153,8 @@ fun DetailPlayerScreen(
     var infoExpanded by remember { mutableStateOf(false) }
     var subtitlesExpanded by remember { mutableStateOf(false) }
     var allEpisodesExpanded by remember { mutableStateOf(false) }
-    var qualityDropdownExpanded by remember { mutableStateOf(false) }
+    var languageSheetVisible by remember { mutableStateOf(false) }
+    var sportsChannelDropdownExpanded by remember { mutableStateOf(false) }
     var seasonDropdownExpanded by remember { mutableStateOf(false) }
     var downloadSheetVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
@@ -645,63 +649,114 @@ fun DetailPlayerScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Dropdown selectors row (MovieBox "Original Audio v" style bordered dark boxes)
+                    // Dropdown selectors row: Language/Dub selector ("Hindi dub v" / "Original Audio v") + Season dropdown
+                    val availableDubs = remember(detail, item) {
+                        val parsed = detail?.dubs.orEmpty()
+                        if (parsed.isNotEmpty()) {
+                            parsed
+                        } else {
+                            val bracket = Regex("\\[([^\\]]+)]").find(item.title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                            val hint = bracket.ifBlank { item.languageBadge.trim() }
+                            val label = when {
+                                hint.isBlank() -> "Original Audio"
+                                hint.contains("original", true) -> "Original Audio"
+                                hint.contains("dub", true) -> hint
+                                else -> "$hint dub"
+                            }
+                            listOf(
+                                DubOption(
+                                    subjectId = item.id,
+                                    label = label,
+                                    detailPath = item.detailPath,
+                                    isCurrent = true
+                                )
+                            )
+                        }
+                    }
+                    val activeDub = availableDubs.firstOrNull { it.isCurrent } ?: availableDubs.first()
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (state.streams.isNotEmpty()) {
-                            Box {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ObsidianSurface,
-                                    modifier = Modifier
-                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                                        .clickable { qualityDropdownExpanded = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        if (isSportsLiveItem) {
+                            if (state.streams.size > 1) {
+                                Box {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ObsidianSurface,
+                                        modifier = Modifier
+                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                            .clickable { sportsChannelDropdownExpanded = true }
                                     ) {
-                                        Icon(
-                                            imageVector = CinedorIcons.HighQuality,
-                                            contentDescription = null,
-                                            tint = CinedorMagenta,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = state.selectedStream?.let { "${it.label} (${it.format})" }
-                                                ?: "Select Quality",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                            color = TextPrimary
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Select quality",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = state.selectedStream?.label ?: "Select Channel",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                                color = TextPrimary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = "Select channel",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = sportsChannelDropdownExpanded,
+                                        onDismissRequest = { sportsChannelDropdownExpanded = false }
+                                    ) {
+                                        state.streams.forEach { opt ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = opt.label,
+                                                        color = if (state.selectedStream?.url == opt.url) CinedorMagenta else TextPrimary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    sportsChannelDropdownExpanded = false
+                                                    onSelectStream(opt)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                                DropdownMenu(
-                                    expanded = qualityDropdownExpanded,
-                                    onDismissRequest = { qualityDropdownExpanded = false }
+                            }
+                        } else {
+                            // Exact MovieBox Language / Dub Selector ("Hindi dub ⌄" / "Original Audio ⌄")
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF13161C),
+                                modifier = Modifier
+                                    .border(1.dp, Color(0xFF2E3340), RoundedCornerShape(8.dp))
+                                    .clickable { languageSheetVisible = true }
+                                    .testTag("detail_language_dub_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    state.streams.forEach { opt ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "${opt.label} (${opt.format})",
-                                                    color = if (state.selectedStream?.url == opt.url) CinedorMagenta else TextPrimary
-                                                )
-                                            },
-                                            onClick = {
-                                                qualityDropdownExpanded = false
-                                                onSelectStream(opt)
-                                            }
-                                        )
-                                    }
+                                    Text(
+                                        text = activeDub.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = TextPrimary
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Select language",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -997,21 +1052,23 @@ fun DetailPlayerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Row(verticalAlignment = Alignment.Top) {
+                                        val totalCommentCount = maxOf(detail.totalCommentsCount, detail.comments.size)
+                                        val commentCountLabel = if (totalCommentCount > 99) "99+" else totalCommentCount.toString()
                                         Text(
-                                            text = "Comments(${detail.comments.size})",
+                                            text = "Comments($commentCountLabel)",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = if (selectedBottomTab == 1) FontWeight.Bold else FontWeight.Medium,
                                                 fontSize = 17.sp
                                             ),
                                             color = if (selectedBottomTab == 1) Color.White else TextSecondary
                                         )
-                                        if (detail.comments.isNotEmpty()) {
+                                        if (totalCommentCount > 0) {
                                             Box(
                                                 modifier = Modifier
                                                     .padding(start = 3.dp, top = 2.dp)
                                                     .size(6.dp)
                                                     .clip(CircleShape)
-                                                    .background(CinedorPink)
+                                                    .background(Color(0xFFFF4D4F))
                                             )
                                         }
                                     }
@@ -1182,6 +1239,135 @@ fun DetailPlayerScreen(
                     }
                 }
             }
+            }
+        }
+    }
+
+    // Exact Reference "Select language" Modal Sheet (matches Screenshot 3!)
+    if (languageSheetVisible) {
+        val detailForDubs: MediaDetail? = (state.detailState as? UiState.Success)?.data
+        val sheetDubs = remember(detailForDubs, item) {
+            val parsed = detailForDubs?.dubs.orEmpty()
+            if (parsed.isNotEmpty()) {
+                parsed
+            } else {
+                val bracket = Regex("\\[([^\\]]+)]").find(item.title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                val hint = bracket.ifBlank { item.languageBadge.trim() }
+                val label = when {
+                    hint.isBlank() -> "Original Audio"
+                    hint.contains("original", true) -> "Original Audio"
+                    hint.contains("dub", true) -> hint
+                    else -> "$hint dub"
+                }
+                listOf(
+                    DubOption(
+                        subjectId = item.id,
+                        label = label,
+                        detailPath = item.detailPath,
+                        isCurrent = true
+                    )
+                )
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { languageSheetVisible = false },
+            containerColor = Color(0xFF101218),
+            contentColor = TextPrimary,
+            dragHandle = null,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 26.dp)
+                    .testTag("select_language_sheet")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Select language",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        ),
+                        color = Color.White
+                    )
+                    IconButton(
+                        onClick = { languageSheetVisible = false },
+                        modifier = Modifier.testTag("close_select_language_sheet")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close language selector",
+                            tint = Color(0xFF8C92A4),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = Color(0xFF232630), thickness = 0.8.dp)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    sheetDubs.forEach { dub ->
+                        val isSelected = dub.isCurrent
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) {
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF142E32), Color(0xFF16422C))
+                                        )
+                                    } else {
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF23252C), Color(0xFF23252C))
+                                        )
+                                    }
+                                )
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            1.dp,
+                                            Color(0xFF00E676).copy(alpha = 0.35f),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable {
+                                    languageSheetVisible = false
+                                    if (!isSelected) {
+                                        onSelectDub(dub)
+                                    }
+                                }
+                                .testTag("dub_option_${dub.label.lowercase().replace(" ", "_")}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dub.label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontSize = 15.5.sp
+                                ),
+                                color = if (isSelected) Color(0xFF00E676) else Color(0xFFB4BAC8)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1532,37 +1718,78 @@ private fun MovieBoxActionPill(
 @Composable
 private fun CommentCard(comment: CommentItem) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = ObsidianCard,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
+            .border(0.7.dp, ObsidianBorder.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianSurfaceVariant),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = comment.author,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextPrimary
-                )
-                if (comment.timeText.isNotBlank()) {
+                if (comment.avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = comment.avatarUrl,
+                        contentDescription = comment.author,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
                     Text(
-                        text = comment.timeText,
+                        text = comment.author.take(1).uppercase().ifBlank { "C" },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = CinedorMagenta
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = comment.author,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (comment.timeText.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = comment.timeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = comment.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+                if (comment.likes > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "♥ ${comment.likes}",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(
-                text = comment.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
         }
     }
 }

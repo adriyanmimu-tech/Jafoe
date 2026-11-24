@@ -262,10 +262,24 @@ class CinePulseApiClient(
             val upcomingDeferred = async { runCatching { getUpcoming(source, safeMode, language.code) }.getOrDefault(emptyList()) }
             val trendingDeferred = async { runCatching { getTrending(source, safeMode, language.code) }.getOrDefault(emptyList()) }
 
-            val workerFeed = withTimeoutOrNull(8500L) { workerDeferred.await() }
-            val directMlbdFeed = withTimeoutOrNull(8500L) { directMlbdDeferred.await() }
-            val workerMlbdFeed = withTimeoutOrNull(8500L) { workerMlbdDeferred.await() }
-            val directFeed = withTimeoutOrNull(5500L) { directDeferred.await() }
+            // Wait for fast MovieBox Direct or Worker first, then apply a SINGLE shared grace deadline
+            // (instead of stacking 8.5s + 8.5s + 8.5s + 5.5s sequentially!) so banners & posters appear ASAP!
+            val directFeed = withTimeoutOrNull(3600L) { directDeferred.await() }
+            val hasFastPrimary = directFeed != null && (directFeed.sections.isNotEmpty() || directFeed.banners.isNotEmpty())
+            val sharedGraceMs = if (hasFastPrimary) 1600L else 5500L
+            val mergeDeadlineAt = System.currentTimeMillis() + sharedGraceMs
+            fun remainingMs(minMs: Long = 250L): Long =
+                (mergeDeadlineAt - System.currentTimeMillis()).coerceAtLeast(minMs)
+
+            val workerFeed = withTimeoutOrNull(remainingMs(if (hasFastPrimary) 300L else 3500L)) { workerDeferred.await() }
+            val directMlbdFeed = withTimeoutOrNull(remainingMs(if (source == ContentSource.MOVIELINKBD) 4500L else 300L)) {
+                directMlbdDeferred.await()
+            }
+            val workerMlbdFeed = if (directMlbdFeed != null && (directMlbdFeed.sections.isNotEmpty() || directMlbdFeed.banners.isNotEmpty())) {
+                null
+            } else {
+                withTimeoutOrNull(remainingMs(250L)) { workerMlbdDeferred.await() }
+            }
 
             val mlbdFeed = when {
                 directMlbdFeed != null && (directMlbdFeed.sections.isNotEmpty() || directMlbdFeed.banners.isNotEmpty()) -> directMlbdFeed
@@ -321,7 +335,7 @@ class CinePulseApiClient(
                 }
 
                 val mergedTrending = if (mergeBothSites) {
-                    val fetchedTrending = withTimeoutOrNull(2500L) { trendingDeferred.await() }.orEmpty()
+                    val fetchedTrending = withTimeoutOrNull(900L) { trendingDeferred.await() }.orEmpty()
                     val combinedRaw = primary.trendingItems + mlbdFeed?.trendingItems.orEmpty() +
                         directFeed?.trendingItems.orEmpty() + fetchedTrending
                     interleaveDualSite(
@@ -329,11 +343,11 @@ class CinePulseApiClient(
                         combinedRaw.filter { it.source.equals("movielinkbd", ignoreCase = true) }
                     )
                 } else {
-                    primary.trendingItems.ifEmpty { withTimeoutOrNull(2500L) { trendingDeferred.await() }.orEmpty() }
+                    primary.trendingItems.ifEmpty { withTimeoutOrNull(1100L) { trendingDeferred.await() }.orEmpty() }
                 }
 
                 val mergedUpcoming = if (mergeBothSites) {
-                    val fetchedUpcoming = withTimeoutOrNull(2500L) { upcomingDeferred.await() }.orEmpty()
+                    val fetchedUpcoming = withTimeoutOrNull(800L) { upcomingDeferred.await() }.orEmpty()
                     val combinedUpcoming = primary.upcomingItems +
                         directFeed?.upcomingItems.orEmpty() +
                         mlbdFeed?.upcomingItems.orEmpty() +
@@ -345,7 +359,7 @@ class CinePulseApiClient(
                 } else {
                     primary.upcomingItems
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.upcomingItems.orEmpty() else mlbdFeed?.upcomingItems.orEmpty() }
-                        .ifEmpty { withTimeoutOrNull(2500L) { upcomingDeferred.await() }.orEmpty() }
+                        .ifEmpty { withTimeoutOrNull(900L) { upcomingDeferred.await() }.orEmpty() }
                 }
 
                 primary.copy(
@@ -353,7 +367,7 @@ class CinePulseApiClient(
                     sections = mergedSections,
                     sportsMatches = primary.sportsMatches
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.sportsMatches.orEmpty() else emptyList() }
-                        .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(2500L) { sportsDeferred.await() }.orEmpty() else emptyList() },
+                        .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(700L) { sportsDeferred.await() }.orEmpty() else emptyList() },
                     upcomingItems = mergedUpcoming,
                     trendingItems = mergedTrending
                 )
@@ -927,8 +941,8 @@ class CinePulseApiClient(
             else emptyList()
         }
         val commentsDeferred = async {
-            if (item.id.isNotBlank()) runCatching { getComments(item.id) }.getOrDefault(emptyList())
-            else emptyList()
+            if (item.id.isNotBlank()) runCatching { getCommentsWithTotal(item.id, item.detailPath) }.getOrDefault(emptyList<CommentItem>() to 0)
+            else emptyList<CommentItem>() to 0
         }
 
         val workerDetail = detailDeferred.await()
@@ -938,11 +952,13 @@ class CinePulseApiClient(
             } else {
                 workerDetail.streams
             }
+            val (commentsList, commentsTotal) = commentsDeferred.await()
 
             val full = workerDetail.copy(
                 streams = decoratedStreams,
                 related = relatedDeferred.await(),
-                comments = commentsDeferred.await()
+                comments = commentsList,
+                totalCommentsCount = maxOf(commentsTotal, commentsList.size)
             )
             detailCache[cacheKey] = TimedCacheEntry(full, System.currentTimeMillis() + CACHE_TTL_MS)
             return@supervisorScope full
@@ -959,11 +975,23 @@ class CinePulseApiClient(
             }.getOrNull()
         }
 
-        val resolved = directFallback ?: MediaDetail(
-            item = item,
-            related = relatedDeferred.await(),
-            comments = commentsDeferred.await()
-        )
+        val resolved = if (directFallback != null) {
+            val (extraComments, extraTotal) = commentsDeferred.await()
+            val mergedComments = (directFallback.comments + extraComments)
+                .distinctBy { "${it.author.lowercase()}|${it.text.take(64).lowercase()}" }
+            directFallback.copy(
+                comments = mergedComments,
+                totalCommentsCount = maxOf(directFallback.totalCommentsCount, extraTotal, mergedComments.size)
+            )
+        } else {
+            val (commentsList, commentsTotal) = commentsDeferred.await()
+            MediaDetail(
+                item = item,
+                related = relatedDeferred.await(),
+                comments = commentsList,
+                totalCommentsCount = maxOf(commentsTotal, commentsList.size)
+            )
+        }
         detailCache[cacheKey] = TimedCacheEntry(resolved, System.currentTimeMillis() + CACHE_TTL_MS)
         resolved
         }
@@ -1299,14 +1327,38 @@ class CinePulseApiClient(
         return CinePulseJsonParser.parseMediaList(body, safeMode)
     }
 
-    suspend fun getComments(subjectId: String): List<CommentItem> {
-        if (subjectId.all(Char::isDigit)) {
-            val direct = runCatching { movieBoxDirect.getComments(subjectId) }.getOrDefault(emptyList())
-            if (direct.isNotEmpty()) return direct
+    suspend fun getComments(subjectId: String): List<CommentItem> =
+        getCommentsWithTotal(subjectId).first
+
+    suspend fun getCommentsWithTotal(
+        subjectId: String,
+        detailPath: String = "movie"
+    ): Pair<List<CommentItem>, Int> = supervisorScope {
+        val directDeferred = async {
+            if (subjectId.all(Char::isDigit)) {
+                runCatching { movieBoxDirect.getCommentsWithTotal(subjectId, detailPath) }
+                    .getOrDefault(emptyList<CommentItem>() to 0)
+            } else {
+                emptyList<CommentItem>() to 0
+            }
         }
-        if (!isApiKeyConfigured) return emptyList()
-        val (body, _) = getJson("/api/v1/comments", mapOf("subjectId" to subjectId))
-        return CinePulseJsonParser.parseComments(body)
+        val workerDeferred = async {
+            if (isApiKeyConfigured) {
+                runCatching {
+                    val (body, _) = getJson("/api/v1/comments", mapOf("subjectId" to subjectId))
+                    CinePulseJsonParser.parseCommentsWithTotal(body)
+                }.getOrDefault(emptyList<CommentItem>() to 0)
+            } else {
+                emptyList<CommentItem>() to 0
+            }
+        }
+
+        val directRes = withTimeoutOrNull(3500L) { directDeferred.await() } ?: (emptyList<CommentItem>() to 0)
+        val workerRes = withTimeoutOrNull(2500L) { workerDeferred.await() } ?: (emptyList<CommentItem>() to 0)
+        val merged = (directRes.first + workerRes.first)
+            .distinctBy { "${it.author.lowercase()}|${it.text.take(64).lowercase()}" }
+        val total = maxOf(directRes.second, workerRes.second, merged.size)
+        merged to total
     }
 
     suspend fun getStaffDetail(member: CastMember, safeMode: Boolean): StaffDetail {

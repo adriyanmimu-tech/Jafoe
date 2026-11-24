@@ -5,6 +5,7 @@ import com.example.data.model.CaptionTrack
 import com.example.data.model.CastMember
 import com.example.data.model.CategoryChip
 import com.example.data.model.CommentItem
+import com.example.data.model.DubOption
 import com.example.data.model.EpisodeInfo
 import com.example.data.model.FilterOptions
 import com.example.data.model.HomeFeed
@@ -1101,18 +1102,93 @@ object CinePulseJsonParser {
             }
         }
 
-        // Parse audio/dubs list
+        // Parse full audio/dubs variants (subjectId + lanName + detailPath for instant in-app language switching)
         val audioLangs = mutableListOf<String>()
-        val dubsArr = data.optJSONArray("dubs") ?: subject.optJSONArray("dubs") ?: resourceObj?.optJSONArray("dubs")
+        val parsedDubs = mutableListOf<DubOption>()
+        val dubsArr = data.optJSONArray("dubs")
+            ?: subject.optJSONArray("dubs")
+            ?: resourceObj?.optJSONArray("dubs")
+            ?: data.optJSONArray("languages")
+            ?: subject.optJSONArray("languages")
         if (dubsArr != null) {
             for (i in 0 until dubsArr.length()) {
                 val elem = dubsArr.opt(i)
-                val label = when (elem) {
-                    is String -> elem.trim()
-                    is JSONObject -> elem.firstNonBlank("lanName", "language", "name", "title")
-                    else -> ""
+                when (elem) {
+                    is String -> {
+                        val lbl = elem.trim()
+                        if (lbl.isNotBlank()) {
+                            audioLangs.add(lbl)
+                            parsedDubs.add(
+                                DubOption(
+                                    subjectId = "",
+                                    label = lbl,
+                                    isCurrent = false
+                                )
+                            )
+                        }
+                    }
+                    is JSONObject -> {
+                        val lbl = elem.firstNonBlank("lanName", "language", "name", "label", "title")
+                        val dubId = elem.firstNonBlank("subjectId", "id")
+                        val dubCode = elem.firstNonBlank("lanCode", "code", "lang")
+                        val dubPath = elem.firstNonBlank("detailPath", "url", "slug")
+                        if (lbl.isNotBlank()) {
+                            audioLangs.add(lbl)
+                            parsedDubs.add(
+                                DubOption(
+                                    subjectId = dubId,
+                                    label = lbl,
+                                    languageCode = dubCode,
+                                    detailPath = dubPath,
+                                    isCurrent = dubId.isNotBlank() && dubId == parsedItem.id
+                                )
+                            )
+                        }
+                    }
                 }
-                if (label.isNotBlank()) audioLangs.add(label)
+            }
+        }
+
+        val inferredCurrentDubLabel = inferDubLabel(parsedItem.title, parsedItem.languageBadge)
+        val normalizedDubs = buildList {
+            val deduped = parsedDubs.distinctBy {
+                if (it.subjectId.isNotBlank()) "id:${it.subjectId}" else "lbl:${it.label.lowercase()}"
+            }
+            if (deduped.isEmpty()) {
+                add(
+                    DubOption(
+                        subjectId = parsedItem.id,
+                        label = inferredCurrentDubLabel,
+                        detailPath = parsedItem.detailPath,
+                        isCurrent = true
+                    )
+                )
+            } else {
+                val hasCurrentMatch = deduped.any { it.isCurrent }
+                if (!hasCurrentMatch) {
+                    val labelMatchIdx = deduped.indexOfFirst {
+                        it.label.equals(inferredCurrentDubLabel, ignoreCase = true) ||
+                            (inferredCurrentDubLabel != "Original Audio" &&
+                                it.label.contains(inferredCurrentDubLabel.removeSuffix(" dub"), ignoreCase = true))
+                    }
+                    if (labelMatchIdx >= 0) {
+                        deduped.forEachIndexed { idx, opt ->
+                            add(opt.copy(isCurrent = idx == labelMatchIdx))
+                        }
+                    } else {
+                        add(
+                            DubOption(
+                                subjectId = parsedItem.id,
+                                label = inferredCurrentDubLabel,
+                                detailPath = parsedItem.detailPath,
+                                isCurrent = true
+                            )
+                        )
+                        addAll(deduped)
+                    }
+                } else {
+                    addAll(deduped)
+                }
             }
         }
 
@@ -1146,9 +1222,37 @@ object CinePulseJsonParser {
             seasons = seasons,
             cast = cast.take(16),
             audioLanguages = audioLangs.distinct(),
+            dubs = normalizedDubs,
             streams = embeddedStreams,
             captions = embeddedCaptions
         )
+    }
+
+    private fun inferDubLabel(title: String, languageBadge: String): String {
+        val bracketMatch = Regex("\\[([^\\]]+)]").find(title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val hint = bracketMatch.ifBlank { languageBadge.trim() }
+        val lower = hint.lowercase()
+        return when {
+            lower.isBlank() -> "Original Audio"
+            lower.contains("original") -> "Original Audio"
+            lower.contains("dual") -> "Dual Audio"
+            lower.contains("hindi") -> "Hindi dub"
+            lower.contains("bengali") || lower.contains("bangla") -> "Bengali dub"
+            lower.contains("tamil") -> "Tamil dub"
+            lower.contains("telugu") -> "Telugu dub"
+            lower.contains("urdu") -> "Urdu dub"
+            lower.contains("punjabi") -> "Punjabi dub"
+            lower.contains("malayalam") -> "Malayalam dub"
+            lower.contains("kannada") -> "Kannada dub"
+            lower.contains("marathi") -> "Marathi dub"
+            lower.contains("english") -> "English dub"
+            lower.contains("arabic") -> "Arabic dub"
+            lower.contains("indonesian") -> "Indonesian dub"
+            lower.contains("french") -> "French dub"
+            lower.contains("spanish") -> "Spanish dub"
+            lower.contains("dub") -> hint
+            else -> "$hint dub"
+        }
     }
 
     fun parseStreams(
@@ -1341,43 +1445,127 @@ object CinePulseJsonParser {
         return out
     }
 
-    fun parseComments(jsonString: String): List<CommentItem> {
+    fun parseComments(jsonString: String): List<CommentItem> = parseCommentsWithTotal(jsonString).first
+
+    fun parseCommentsWithTotal(jsonString: String): Pair<List<CommentItem>, Int> {
         val out = mutableListOf<CommentItem>()
-        val root = unwrapRoot(jsonString) ?: return emptyList()
+        val seen = HashSet<String>()
+        val rawRoot = runCatching {
+            val trimmed = jsonString.trim()
+            if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed)
+        }.getOrNull() ?: return emptyList<CommentItem>() to 0
+
+        var reportedTotal = 0
+        fun extractTotalFrom(obj: JSONObject) {
+            val candidates = listOf(
+                obj.optInt("totalCount", 0),
+                obj.optInt("total", 0),
+                obj.optInt("count", 0),
+                obj.optInt("commentCount", 0),
+                obj.optInt("postCount", 0),
+                obj.optJSONObject("pager")?.optInt("totalCount", 0) ?: 0,
+                obj.optJSONObject("pager")?.optInt("total", 0) ?: 0,
+                obj.optJSONObject("pagination")?.optInt("total", 0) ?: 0
+            )
+            val best = candidates.maxOrNull() ?: 0
+            if (best > reportedTotal) reportedTotal = best
+        }
+
+        fun formatCommentTime(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ""
+            val epochNum = trimmed.toLongOrNull()
+            if (epochNum != null && epochNum > 1_000_000_000L) {
+                val epochMs = if (epochNum < 10_000_000_000L) epochNum * 1000L else epochNum
+                val diffSec = ((System.currentTimeMillis() - epochMs) / 1000L).coerceAtLeast(0L)
+                return when {
+                    diffSec < 60L -> "Just now"
+                    diffSec < 3600L -> "${diffSec / 60L}m ago"
+                    diffSec < 86400L -> "${diffSec / 3600L}h ago"
+                    diffSec < 2592000L -> "${diffSec / 86400L}d ago"
+                    else -> "${diffSec / 2592000L}mo ago"
+                }
+            }
+            return trimmed.take(24)
+        }
 
         fun parseArr(arr: JSONArray) {
             for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val text = obj.firstNonBlank("content", "text", "comment", "body", "message")
+                val rawObj = arr.optJSONObject(i) ?: continue
+                val obj = rawObj.optJSONObject("post") ?: rawObj
+                val titlePart = obj.firstNonBlank("title")
+                val bodyPart = obj.firstNonBlank("content", "text", "comment", "body", "message", "summary", "desc")
+                val text = when {
+                    titlePart.isNotBlank() && bodyPart.isNotBlank() && !bodyPart.contains(titlePart, ignoreCase = true) ->
+                        "$titlePart\n$bodyPart"
+                    bodyPart.isNotBlank() -> bodyPart
+                    else -> titlePart
+                }.trim()
                 if (text.isBlank()) continue
-                val userObj = obj.optJSONObject("user") ?: obj.optJSONObject("author")
-                val author = userObj?.firstNonBlank("nickname", "name", "username")
-                    ?: obj.firstNonBlank("nickname", "author", "username", "userName")
-                    .ifBlank { "CineDrop Viewer" }
-                val avatar = userObj?.extractImageUrl("avatar", "avatarUrl", "photo")
-                    ?: obj.extractImageUrl("avatar", "avatarUrl")
+
+                val userObj = obj.optJSONObject("user")
+                    ?: obj.optJSONObject("userInfo")
+                    ?: obj.optJSONObject("author")
+                    ?: obj.optJSONObject("creator")
+                    ?: obj.optJSONObject("member")
+                val author = userObj?.firstNonBlank("nickname", "nickName", "name", "username", "userName")
+                    ?.ifBlank { null }
+                    ?: obj.firstNonBlank("nickname", "nickName", "author", "authorName", "username", "userName")
+                        .ifBlank { "CineDrop Viewer" }
+                val avatar = userObj?.extractImageUrl("avatar", "avatarUrl", "headUrl", "photo", "icon")
+                    ?.ifBlank { null }
+                    ?: obj.extractImageUrl("avatar", "avatarUrl", "headUrl")
+                val rawId = obj.firstNonBlank("postId", "id", "commentId").ifBlank { "c_${out.size}" }
+                val dedupeKey = "${author.lowercase()}|${text.take(64).lowercase()}"
+                if (!seen.add(dedupeKey)) continue
+
+                val statObj = obj.optJSONObject("stat") ?: obj.optJSONObject("stats")
+                val likes = maxOf(
+                    obj.optInt("likeCount", 0),
+                    obj.optInt("likes", 0),
+                    obj.optInt("praiseCount", 0),
+                    obj.optInt("upvotes", 0),
+                    statObj?.optInt("likeCount", 0) ?: 0,
+                    statObj?.optInt("praiseCount", 0) ?: 0
+                )
+
                 out.add(
                     CommentItem(
-                        id = obj.firstNonBlank("id", "commentId").ifBlank { "c_$i" },
+                        id = rawId,
                         author = author,
                         avatarUrl = avatar,
                         text = text,
-                        timeText = obj.firstNonBlank("createdAt", "time", "date", "timeAgo"),
-                        likes = obj.optInt("likeCount", obj.optInt("likes", 0))
+                        timeText = formatCommentTime(
+                            obj.firstNonBlank("createdAt", "createTime", "publishTime", "time", "date", "timeAgo")
+                        ),
+                        likes = likes
                     )
                 )
             }
         }
 
-        when (root) {
-            is JSONArray -> parseArr(root)
-            is JSONObject -> {
-                listOf("comments", "postList", "items", "list", "results", "data").forEach { k ->
-                    root.optJSONArray(k)?.let { parseArr(it) }
+        fun scanObject(obj: JSONObject, depth: Int = 0) {
+            if (depth > 3) return
+            extractTotalFrom(obj)
+            listOf("postList", "comments", "commentList", "posts", "items", "list", "results", "data").forEach { k ->
+                val child = obj.opt(k)
+                when (child) {
+                    is JSONArray -> parseArr(child)
+                    is JSONObject -> scanObject(child, depth + 1)
                 }
             }
+            listOf("group", "subject", "result", "payload").forEach { k ->
+                obj.optJSONObject(k)?.let { scanObject(it, depth + 1) }
+            }
         }
-        return out
+
+        when (rawRoot) {
+            is JSONArray -> parseArr(rawRoot)
+            is JSONObject -> scanObject(rawRoot, 0)
+        }
+
+        val finalTotal = maxOf(reportedTotal, out.size)
+        return out to finalTotal
     }
 
     fun parseStaffDetail(

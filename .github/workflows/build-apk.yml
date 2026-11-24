@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - master
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       build_type:
@@ -15,6 +17,14 @@ on:
         options:
           - release
           - debug
+      publish_release:
+        description: "Also publish CineDrop-release.apk to GitHub Releases (for in-app auto-updates)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -121,3 +131,24 @@ jobs:
           name: CineDrop-debug-apk
           path: CineDrop-debug.apk
           retention-days: 30
+
+      - name: Publish Release APK to GitHub Releases
+        if: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)) && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            APP_VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+            RELEASE_TAG="v${APP_VER:-1.0}"
+          fi
+          echo "Publishing CineDrop-release.apk to GitHub Release $RELEASE_TAG"
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" CineDrop-release.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" CineDrop-release.apk \
+              --title "CineDrop $RELEASE_TAG" \
+              --notes "CineDrop $RELEASE_TAG Release APK. Install directly over your existing app to update without losing watchlist, watch history, or offline downloads." \
+              --latest
+          fi

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.DownloadedMediaItem
 import com.example.data.local.LocalLibraryRepository
 import com.example.data.local.UpcomingReminder
@@ -20,6 +21,7 @@ import com.example.data.model.CastMember
 import com.example.data.model.CategoryChip
 import com.example.data.model.ContentLanguage
 import com.example.data.model.ContentSource
+import com.example.data.model.DubOption
 import com.example.data.model.FilterOptions
 import com.example.data.model.HomeFeed
 import com.example.data.model.MediaDetail
@@ -293,6 +295,34 @@ class CinePulseViewModel(
 
     fun dismissUpdateDialog() {
         _remoteConfigState.update { it.copy(updateDismissed = true) }
+    }
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            _remoteConfigState.update { it.copy(isLoading = true) }
+            val customUrl = preferences.value.remoteConfigUrl
+            val result = remoteConfigRepository.fetchConfig(customUrl)
+            _remoteConfigState.update { prev ->
+                val nextConfig = if (result.isLiveSuccess) result.config else prev.config
+                val noticeChanged = prev.config.noticeMessage != result.config.noticeMessage ||
+                    prev.config.noticeTitle != result.config.noticeTitle
+                prev.copy(
+                    config = nextConfig,
+                    isLoading = false,
+                    isLiveSynced = result.isLiveSuccess,
+                    lastSyncedAtMs = if (result.isLiveSuccess) result.fetchedAtMs else prev.lastSyncedAtMs,
+                    activeUrl = result.resolvedUrl,
+                    lastError = result.errorMessage,
+                    noticeDismissed = if (noticeChanged) false else prev.noticeDismissed,
+                    updateDismissed = if (result.isLiveSuccess && result.config.hasUpdateAvailable) false else prev.updateDismissed
+                )
+            }
+            _toastMessage.value = when {
+                !result.isLiveSuccess -> "Couldn't check for updates (${result.errorMessage ?: "Network error"})"
+                result.config.hasUpdateAvailable -> "New update v${result.config.latestVersionName} available!"
+                else -> "CineDrop v${BuildConfig.VERSION_NAME} is up to date"
+            }
+        }
     }
 
     fun consumeToast() {
@@ -1176,6 +1206,37 @@ class CinePulseViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun switchDubLanguage(dub: DubOption) {
+        val current = _detailState.value
+        val currentItem = current.selectedItem ?: return
+        if (dub.subjectId.isNotBlank() && dub.subjectId != currentItem.id) {
+            val targetItem = currentItem.copy(
+                id = dub.subjectId,
+                detailPath = dub.detailPath.ifBlank { currentItem.detailPath },
+                languageBadge = dub.label
+            )
+            val resumeMs = if (lastSavedProgressMs > 0L) lastSavedProgressMs else current.resumePositionMs
+            _toastMessage.value = "Switching to ${dub.label}…"
+            openMediaDetail(
+                item = targetItem,
+                initialSeason = current.selectedSeason,
+                initialEpisode = current.selectedEpisode,
+                resumeMs = resumeMs
+            )
+            return
+        }
+        // If same subjectId, check if a stream option matches the chosen audio language
+        val langToken = dub.label.removeSuffix(" dub").trim()
+        val matchingStream = current.streams.firstOrNull { opt ->
+            opt.audioLanguage.contains(langToken, ignoreCase = true) ||
+                opt.label.contains(langToken, ignoreCase = true)
+        }
+        if (matchingStream != null && matchingStream.url != current.selectedStream?.url) {
+            selectStreamOption(matchingStream)
+            _toastMessage.value = "Audio: ${dub.label}"
         }
     }
 

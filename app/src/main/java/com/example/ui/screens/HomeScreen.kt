@@ -48,12 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.Coil
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import com.example.data.local.UpcomingReminder
 import com.example.data.local.UserPreferences
@@ -158,7 +163,50 @@ fun HomeScreen(
     val isFullHomeWithHero = homeState.selectedTab == "All" &&
         (homeState.feedState as? UiState.Success)?.data?.banners?.isNotEmpty() == true
 
+    val context = LocalContext.current
     val successFeed = (homeState.feedState as? UiState.Success)?.data
+
+    // Immediately warm Coil memory + disk cache for hero banners & top shelves as soon as feed arrives
+    LaunchedEffect(successFeed) {
+        val feed = successFeed ?: return@LaunchedEffect
+        val loader = Coil.imageLoader(context)
+        feed.banners.take(4).forEach { banner ->
+            val heroUrl = banner.backdropUrl.ifBlank { banner.posterUrl }.trim()
+            if (heroUrl.isNotBlank()) {
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(heroUrl)
+                        .size(1080, 640)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(false)
+                        .allowHardware(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                )
+            }
+        }
+        val firstVisiblePosters = (feed.trendingItems.take(6) + feed.sections.take(2).flatMap { it.items.take(6) })
+            .distinctBy { it.posterUrl }
+            .take(12)
+        firstVisiblePosters.forEach { posterItem ->
+            val url = posterItem.posterUrl.ifBlank { posterItem.backdropUrl }.trim()
+            if (url.isNotBlank()) {
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(360, 540)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .allowHardware(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                )
+            }
+        }
+    }
+
     val allPool = remember(successFeed) {
         if (successFeed == null) {
             emptyList()

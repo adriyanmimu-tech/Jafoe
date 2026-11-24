@@ -345,122 +345,122 @@ internal fun CinedorPlayerControlsOverlay(
                         Spacer(modifier = Modifier.weight(1f))
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 14.dp else 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Speed control (icon + clean label, matching MovieBox top-right style)
-                        TopOverlayActionItem(
-                            icon = CinedorIcons.Speed,
-                            label = if (playbackSpeed == 1.0f) "1.0x" else "${playbackSpeed}x",
-                            active = playbackSpeed != 1.0f,
-                            onClick = {
-                                interactionTick++
-                                onCycleSpeed()
-                            },
-                            testTag = "player_speed_button"
-                        )
+                    if (isFullscreen) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Speed control (fullscreen only so portrait video stays clean)
+                            TopOverlayActionItem(
+                                icon = CinedorIcons.Speed,
+                                label = if (playbackSpeed == 1.0f) "1.0x" else "${playbackSpeed}x",
+                                active = playbackSpeed != 1.0f,
+                                onClick = {
+                                    interactionTick++
+                                    onCycleSpeed()
+                                },
+                                testTag = "player_speed_button"
+                            )
 
-                        // Quality selector (when multiple streams exist)
-                        if (streams.size > 1) {
-                            Box {
-                                TopOverlayActionItem(
-                                    icon = CinedorIcons.HighQuality,
-                                    label = selectedStream.quality.ifBlank { "HD" },
-                                    active = qualityMenuOpen,
-                                    onClick = {
-                                        interactionTick++
-                                        qualityMenuOpen = true
-                                    },
-                                    testTag = "player_quality_button"
-                                )
-                                DropdownMenu(
-                                    expanded = qualityMenuOpen,
-                                    onDismissRequest = {
-                                        qualityMenuOpen = false
-                                        interactionTick++
-                                    },
-                                    modifier = Modifier.background(ObsidianCard)
-                                ) {
-                                    streams.forEach { opt ->
-                                        val isCurrent = opt.url == selectedStream.url
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "${opt.label} (${opt.format})",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = if (isCurrent) CinedorMagenta else TextPrimary
-                                                )
-                                            },
-                                            onClick = {
-                                                qualityMenuOpen = false
-                                                interactionTick++
-                                                onSelectStream(opt)
-                                            }
-                                        )
+                            // Quality selector (fullscreen only when multiple streams exist)
+                            if (streams.size > 1) {
+                                Box {
+                                    TopOverlayActionItem(
+                                        icon = CinedorIcons.HighQuality,
+                                        label = selectedStream.quality.ifBlank { "HD" },
+                                        active = qualityMenuOpen,
+                                        onClick = {
+                                            interactionTick++
+                                            qualityMenuOpen = true
+                                        },
+                                        testTag = "player_quality_button"
+                                    )
+                                    DropdownMenu(
+                                        expanded = qualityMenuOpen,
+                                        onDismissRequest = {
+                                            qualityMenuOpen = false
+                                            interactionTick++
+                                        },
+                                        modifier = Modifier.background(ObsidianCard)
+                                    ) {
+                                        streams.forEach { opt ->
+                                            val isCurrent = opt.url == selectedStream.url
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "${opt.label} (${opt.format})",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = if (isCurrent) CinedorMagenta else TextPrimary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    qualityMenuOpen = false
+                                                    interactionTick++
+                                                    onSelectStream(opt)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Subtitles selector (when captions exist)
-                        if (captions.isNotEmpty()) {
-                            Box {
-                                TopOverlayActionItem(
-                                    icon = CinedorIcons.ClosedCaption,
-                                    label = "CC",
-                                    active = selectedCaption != null,
-                                    onClick = {
-                                        interactionTick++
-                                        captionMenuOpen = true
-                                    },
-                                    testTag = "player_caption_button"
-                                )
-                                DropdownMenu(
-                                    expanded = captionMenuOpen,
-                                    onDismissRequest = {
-                                        captionMenuOpen = false
-                                        interactionTick++
-                                    },
-                                    modifier = Modifier.background(ObsidianCard)
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "Off",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = if (selectedCaption == null) CinedorMagenta else TextPrimary
-                                            )
-                                        },
+                            // Subtitles selector (fullscreen only when captions exist)
+                            if (captions.isNotEmpty()) {
+                                Box {
+                                    TopOverlayActionItem(
+                                        icon = CinedorIcons.ClosedCaption,
+                                        label = "CC",
+                                        active = selectedCaption != null,
                                         onClick = {
+                                            interactionTick++
+                                            captionMenuOpen = true
+                                        },
+                                        testTag = "player_caption_button"
+                                    )
+                                    DropdownMenu(
+                                        expanded = captionMenuOpen,
+                                        onDismissRequest = {
                                             captionMenuOpen = false
                                             interactionTick++
-                                            onSelectCaption(null)
-                                        }
-                                    )
-                                    captions.forEach { track ->
-                                        val isCurrent = selectedCaption?.url == track.url
+                                        },
+                                        modifier = Modifier.background(ObsidianCard)
+                                    ) {
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    text = track.label,
+                                                    text = "Off",
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = if (isCurrent) CinedorMagenta else TextPrimary
+                                                    color = if (selectedCaption == null) CinedorMagenta else TextPrimary
                                                 )
                                             },
                                             onClick = {
                                                 captionMenuOpen = false
                                                 interactionTick++
-                                                onSelectCaption(track)
+                                                onSelectCaption(null)
                                             }
                                         )
+                                        captions.forEach { track ->
+                                            val isCurrent = selectedCaption?.url == track.url
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = track.label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = if (isCurrent) CinedorMagenta else TextPrimary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    captionMenuOpen = false
+                                                    interactionTick++
+                                                    onSelectCaption(track)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Lock screen toggle in Fullscreen mode
-                        if (isFullscreen) {
+                            // Lock screen toggle in Fullscreen mode
                             TopOverlayActionItem(
                                 icon = CinedorIcons.LockOpen,
                                 label = "Lock",

@@ -22,4 +22,7 @@
     <string name="secret_control_subtitle">Owner Tools &amp; Remote Config</string>
     <string name="sync_remote_config">Sync Config</string>
     <string name="ping_engine">Test Engine</string>
+    <string name="check_for_updates">Check for Updates</string>
+    <string name="checking_updates">Checking…</string>
+    <string name="update_badge_new">UPDATE</string>
 </resources>

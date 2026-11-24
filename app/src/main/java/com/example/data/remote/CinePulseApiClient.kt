@@ -58,6 +58,24 @@ class CinePulseApiClient(
         const val BASE_URL = "https://inepulse-edge.siamvai9474737.workers.dev"
         private const val PLACEHOLDER_KEY = "YOUR_CINEPULSE_API_KEY"
         private const val CACHE_TTL_MS = 180_000L
+
+        @Volatile
+        var currentActiveApiKey: String = sanitizeKey(BuildConfig.CINEPULSE_API_KEY)
+            private set
+
+        private fun sanitizeKey(raw: String): String {
+            val k = raw.trim()
+            return if (
+                k.isNotBlank() &&
+                k != PLACEHOLDER_KEY &&
+                !k.contains("paste_full_key", ignoreCase = true) &&
+                !k.contains("...")
+            ) {
+                k
+            } else {
+                ""
+            }
+        }
     }
 
     @Volatile
@@ -66,19 +84,18 @@ class CinePulseApiClient(
     private val activeApiKey: String
         get() = runtimeApiKey.ifBlank { defaultApiKey }
 
+    init {
+        currentActiveApiKey = sanitizeKey(activeApiKey)
+    }
+
     val isApiKeyConfigured: Boolean
-        get() {
-            val k = activeApiKey
-            return k.isNotBlank() &&
-                k != PLACEHOLDER_KEY &&
-                !k.contains("paste_full_key", ignoreCase = true) &&
-                !k.contains("...")
-        }
+        get() = sanitizeKey(activeApiKey).isNotBlank()
 
     fun updateRuntimeApiKey(newKey: String) {
         val cleaned = newKey.trim()
         if (cleaned != runtimeApiKey) {
             runtimeApiKey = cleaned
+            currentActiveApiKey = sanitizeKey(activeApiKey)
             homeCache.clear()
             detailCache.clear()
             streamCache.clear()
@@ -94,9 +111,9 @@ class CinePulseApiClient(
     private val streamCache = ConcurrentHashMap<String, TimedCacheEntry<Pair<List<StreamOption>, List<CaptionTrack>>>>()
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(9, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(14, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
                 .header("x-api-key", activeApiKey)
@@ -197,8 +214,12 @@ class CinePulseApiClient(
             val upcomingDeferred = async { runCatching { getUpcoming(source, safeMode, language.code) }.getOrDefault(emptyList()) }
             val trendingDeferred = async { runCatching { getTrending(source, safeMode, language.code) }.getOrDefault(emptyList()) }
 
-            val workerFeed = withTimeoutOrNull(4500L) { workerDeferred.await() }
-            val directFeed = withTimeoutOrNull(4500L) { directDeferred.await() }
+            val workerFeed = withTimeoutOrNull(8500L) { workerDeferred.await() }
+            val directFeed = if (source == ContentSource.MOVIELINKBD) {
+                null
+            } else {
+                withTimeoutOrNull(5000L) { directDeferred.await() }
+            }
 
             val primary = when {
                 workerFeed != null && (workerFeed.sections.isNotEmpty() || workerFeed.banners.isNotEmpty()) -> workerFeed
@@ -211,14 +232,18 @@ class CinePulseApiClient(
                 val mergeDirect = source != ContentSource.MOVIELINKBD && primary === workerFeed
                 val mergedBanners = if (mergeDirect) {
                     (primary.banners + directFeed?.banners.orEmpty())
-                        .distinctBy { it.id }
+                        .distinctBy { "${it.source.lowercase()}:${it.id}" }
                         .take(10)
                 } else {
-                    primary.banners.distinctBy { it.id }.take(10)
+                    primary.banners.distinctBy { "${it.source.lowercase()}:${it.id}" }.take(10)
                 }
                 val mergedSections = if (mergeDirect) {
+                    // Preserve MovieLinkBD sections separately even if a title matches MovieBox (dedup by source + title)
                     (primary.sections + directFeed?.sections.orEmpty())
-                        .distinctBy { it.title.lowercase() }
+                        .distinctBy { sec ->
+                            val src = sec.items.firstOrNull()?.source?.lowercase().orEmpty()
+                            "$src:${sec.title.lowercase()}"
+                        }
                 } else {
                     primary.sections
                 }
@@ -227,17 +252,19 @@ class CinePulseApiClient(
                     sections = mergedSections,
                     sportsMatches = primary.sportsMatches
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.sportsMatches.orEmpty() else emptyList() }
-                        .ifEmpty { withTimeoutOrNull(1500L) { sportsDeferred.await() }.orEmpty() },
+                        .ifEmpty { withTimeoutOrNull(2500L) { sportsDeferred.await() }.orEmpty() },
                     upcomingItems = primary.upcomingItems
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.upcomingItems.orEmpty() else emptyList() }
-                        .ifEmpty { withTimeoutOrNull(1500L) { upcomingDeferred.await() }.orEmpty() },
+                        .ifEmpty { withTimeoutOrNull(2500L) { upcomingDeferred.await() }.orEmpty() },
                     trendingItems = primary.trendingItems
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.trendingItems.orEmpty() else emptyList() }
-                        .ifEmpty { withTimeoutOrNull(1500L) { trendingDeferred.await() }.orEmpty() }
+                        .ifEmpty { withTimeoutOrNull(2500L) { trendingDeferred.await() }.orEmpty() }
                 )
             } else {
-                // Final emergency fallback: build feed directly from trending list
-                val fallbackTrending = trendingDeferred.await()
+                // Final emergency fallback: build feed directly from trending / updates24h
+                val fallbackTrending = trendingDeferred.await().ifEmpty {
+                    runCatching { getUpdates24h(source, safeMode) }.getOrDefault(emptyList())
+                }
                 if (fallbackTrending.isNotEmpty()) {
                     HomeFeed(
                         banners = fallbackTrending.take(6),
@@ -247,7 +274,11 @@ class CinePulseApiClient(
                     )
                 } else {
                     throw CinePulseApiException(
-                        message = "Unable to reach Cinedor servers right now. Please tap Retry.",
+                        message = if (source == ContentSource.MOVIELINKBD) {
+                            "Unable to reach MovieLinkBD via CinePulse Worker. Verify CINEPULSE_API_KEY or switch source."
+                        } else {
+                            "Unable to reach Cinedor servers right now. Please tap Retry."
+                        },
                         httpCode = 502
                     )
                 }
@@ -314,6 +345,14 @@ class CinePulseApiClient(
         return runCatching { movieBoxDirect.getSportsMatches() }.getOrDefault(emptyList())
     }
 
+    suspend fun getSportsLeagues(): List<String> {
+        if (!isApiKeyConfigured) return emptyList()
+        return runCatching {
+            val (body, _) = getJson("/api/v1/sports/leagues")
+            CinePulseJsonParser.parseSportsLeagues(body)
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun getReels(page: Int, safeMode: Boolean, lang: String = "en"): List<ReelItem> {
         if (isApiKeyConfigured) {
             val workerReels = runCatching {
@@ -331,28 +370,65 @@ class CinePulseApiClient(
         return CinePulseJsonParser.parseCategories(body, safeMode)
     }
 
-    suspend fun getCatalog(category: String, page: Int, source: ContentSource, safeMode: Boolean): List<MediaItem> {
+    suspend fun getCatalog(category: String, page: Int, source: ContentSource, safeMode: Boolean, lang: String = "en"): List<MediaItem> {
+        if (!isApiKeyConfigured) {
+            return runCatching {
+                val cleaned = category.substringAfterLast("/").replace("-", " ").trim()
+                if (cleaned.isNotBlank()) {
+                    movieBoxDirect.search(cleaned, page, lang, safeMode)
+                } else {
+                    movieBoxDirect.getTrending(page, lang, safeMode)
+                }
+            }.getOrDefault(emptyList())
+        }
         val (body, _) = getJson(
             "/api/v1/catalog",
             mapOf("category" to category, "page" to page.toString(), "source" to source.apiValue)
         )
-        return CinePulseJsonParser.parseMediaList(body, safeMode, source.apiValue)
+        return CinePulseJsonParser.parseMediaList(
+            body,
+            safeMode,
+            if (source == ContentSource.MOVIELINKBD) "movielinkbd" else "moviebox"
+        )
     }
 
-    suspend fun getPlatformCatalog(platform: String, page: Int, safeMode: Boolean, lang: String = "en"): List<MediaItem> {
+    suspend fun getPlatformCatalog(
+        platform: String,
+        page: Int,
+        safeMode: Boolean,
+        lang: String = "en",
+        source: ContentSource = ContentSource.ALL
+    ): List<MediaItem> {
         if (!isApiKeyConfigured) {
             return movieBoxDirect.getPlatformCatalog(platform, page, lang, safeMode)
         }
-        return runCatching {
+        val workerList = runCatching {
             val (body, _) = getJson(
                 "/api/v1/platform",
-                mapOf("platform" to platform, "page" to page.toString())
+                mapOf(
+                    "platform" to platform.lowercase(),
+                    "page" to page.toString(),
+                    "source" to source.apiValue
+                )
             )
-            val parsed = CinePulseJsonParser.parseMediaList(body, safeMode)
-            parsed.ifEmpty { movieBoxDirect.getPlatformCatalog(platform, page, lang, safeMode) }
-        }.getOrElse {
+            CinePulseJsonParser.parseMediaList(
+                body,
+                safeMode,
+                if (source == ContentSource.MOVIELINKBD) "movielinkbd" else "moviebox"
+            )
+        }.getOrDefault(emptyList())
+
+        if (workerList.isNotEmpty()) return workerList
+
+        // Fallback to /api/v1/catalog?category=/ott/{platform} (supports Chorki, Hoichoi, Bongo, etc. on MovieLinkBD)
+        val ottCatalog = runCatching {
+            getCatalog("/ott/${platform.lowercase()}", page, source, safeMode, lang)
+        }.getOrDefault(emptyList())
+        if (ottCatalog.isNotEmpty()) return ottCatalog
+
+        return runCatching {
             movieBoxDirect.getPlatformCatalog(platform, page, lang, safeMode)
-        }
+        }.getOrDefault(emptyList())
     }
 
     suspend fun filterCatalog(
@@ -376,10 +452,19 @@ class CinePulseApiClient(
                 if (year.isNotBlank() && !year.equals("All", ignoreCase = true)) put("year", year)
             }
             val (body, _) = getJson("/api/v1/filter", params)
-            val list = CinePulseJsonParser.parseMediaList(body, safeMode, source.apiValue)
-            list.ifEmpty { movieBoxDirect.filter(category, genre, year, page, lang, safeMode) }
+            val defaultSrc = if (source == ContentSource.MOVIELINKBD) "movielinkbd" else "moviebox"
+            val list = CinePulseJsonParser.parseMediaList(body, safeMode, defaultSrc)
+            if (list.isNotEmpty() || source == ContentSource.MOVIELINKBD) {
+                list
+            } else {
+                movieBoxDirect.filter(category, genre, year, page, lang, safeMode)
+            }
         }.getOrElse {
-            movieBoxDirect.filter(category, genre, year, page, lang, safeMode)
+            if (source == ContentSource.MOVIELINKBD) {
+                emptyList()
+            } else {
+                movieBoxDirect.filter(category, genre, year, page, lang, safeMode)
+            }
         }
     }
 
@@ -413,31 +498,44 @@ class CinePulseApiClient(
             val directDeferred = async {
                 runCatching { movieBoxDirect.search(cleanQuery, page, lang, safeMode) }.getOrNull()
             }
-            val workerDeferred = async {
+            val workerAllDeferred = async {
                 runCatching {
                     val (body, _) = getJson(
                         "/api/v1/search",
                         mapOf("q" to cleanQuery, "page" to page.toString(), "source" to "all")
                     )
-                    CinePulseJsonParser.parseMediaList(body, safeMode, "all")
+                    CinePulseJsonParser.parseMediaList(body, safeMode, "moviebox")
+                }.onFailure { err ->
+                    Log.w(TAG, "Worker search(all) failed: ${err.message}")
+                }.getOrNull()
+            }
+            val workerMlbdDeferred = async {
+                runCatching {
+                    val (body, _) = getJson(
+                        "/api/v1/search",
+                        mapOf("q" to cleanQuery, "page" to page.toString(), "source" to "movielinkbd")
+                    )
+                    CinePulseJsonParser.parseMediaList(body, safeMode, "movielinkbd")
+                }.onFailure { err ->
+                    Log.w(TAG, "Worker search(movielinkbd) failed: ${err.message}")
                 }.getOrNull()
             }
 
-            val directList = withTimeoutOrNull(4500L) { directDeferred.await() }.orEmpty()
-            val workerList = if (directList.isNotEmpty()) {
-                withTimeoutOrNull(2600L) { workerDeferred.await() }.orEmpty()
-            } else {
-                workerDeferred.await().orEmpty()
-            }
+            val directList = withTimeoutOrNull(5000L) { directDeferred.await() }.orEmpty()
+            // Generous 6.5s window so live MovieLinkBD search results are never prematurely cut off!
+            val workerAllList = withTimeoutOrNull(6500L) { workerAllDeferred.await() }.orEmpty()
+            val workerMlbdOnly = withTimeoutOrNull(6500L) { workerMlbdDeferred.await() }.orEmpty()
 
-            if (directList.isEmpty() && workerList.isEmpty()) {
-                // Retry once without swallowing the error if both failed
+            if (directList.isEmpty() && workerAllList.isEmpty() && workerMlbdOnly.isEmpty()) {
                 return@supervisorScope movieBoxDirect.search(cleanQuery, page, lang, safeMode)
             }
 
-            // Interleave MovieLinkBD + MovieBox results cleanly so BOTH sites are immediately visible!
-            val mlbdItems = workerList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
-            val workerMbItems = workerList.filterNot { it.source.equals("movielinkbd", ignoreCase = true) }
+            // Interleave MovieBox + MovieLinkBD results cleanly so BOTH sites are immediately visible & tagged!
+            val mlbdFromAll = workerAllList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
+            val mlbdItems = (workerMlbdOnly + mlbdFromAll)
+                .map { if (it.source.equals("movielinkbd", ignoreCase = true)) it else it.copy(source = "movielinkbd") }
+                .distinctBy { it.id.ifBlank { it.title.lowercase() } }
+            val workerMbItems = workerAllList.filterNot { it.source.equals("movielinkbd", ignoreCase = true) }
             val combinedMb = (directList + workerMbItems).distinctBy { it.id.ifBlank { it.title.lowercase() } }
 
             buildList {

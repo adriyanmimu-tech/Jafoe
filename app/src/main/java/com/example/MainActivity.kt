@@ -55,7 +55,13 @@ import com.example.data.local.VideoDownloadManager
 import com.example.data.local.sanitizeLocalDocId
 import com.example.data.model.MediaItem
 import com.example.data.remote.CinePulseApiClient
+import com.example.data.remote.MovieBoxDirectClient
 import com.example.data.remote.RemoteConfigRepository
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import java.util.concurrent.TimeUnit
 import com.example.ui.components.CinedorNavDestination
 import com.example.ui.components.CinedorPremium3DNavBar
 import com.example.ui.components.MaintenanceOverlayScreen
@@ -82,22 +88,61 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Lazy Coil ImageLoaderFactory: avoids synchronous DiskCache I/O on Main Thread during onCreate
+        // High-concurrency Coil ImageLoader with CDN-friendly headers, RGB_565 decoding, & 150MB disk cache
         Coil.setImageLoader {
+            val imageOkHttp = OkHttpClient.Builder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 64
+                        maxRequestsPerHost = 24
+                    }
+                )
+                .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .addInterceptor { chain ->
+                    val orig = chain.request()
+                    val host = orig.url.host.lowercase()
+                    val req = orig.newBuilder()
+                        .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+                        .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                    val isMovieBoxImageHost = host.contains("aoneroom") ||
+                        host.contains("hakunaymatata") ||
+                        host.contains("pbcdn") ||
+                        host.contains("pacdn") ||
+                        host.contains("moviebox") ||
+                        host.contains("movie-box")
+                    if (isMovieBoxImageHost) {
+                        req.header("Referer", MovieBoxDirectClient.DEFAULT_REFERER)
+                    }
+                    if (host.contains("inepulse-edge.siamvai9474737.workers.dev")) {
+                        val activeKey = CinePulseApiClient.currentActiveApiKey
+                        if (activeKey.isNotBlank()) {
+                            req.header("x-api-key", activeKey)
+                        }
+                    }
+                    chain.proceed(req.build())
+                }
+                .build()
+
             ImageLoader.Builder(applicationContext)
+                .okHttpClient(imageOkHttp)
+                .allowRgb565(true)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.25)
+                        .maxSizePercent(0.30)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(cacheDir.resolve("cinedor_image_cache"))
-                        .maxSizeBytes(100L * 1024L * 1024L)
+                        .maxSizeBytes(150L * 1024L * 1024L)
                         .build()
                 }
                 .respectCacheHeaders(false)
-                .crossfade(160)
+                .crossfade(120)
                 .build()
         }
 
@@ -339,6 +384,13 @@ fun CinedorMainShell() {
                                 onToggleReminder = { viewModel.toggleReminder(it) },
                                 onSportsClick = { match -> viewModel.openSportsMatch(match) },
                                 onRetry = { viewModel.loadHome(forceRefresh = true) },
+                                onSelectSportsLeague = { viewModel.selectSportsLeague(it) },
+                                onSelectMovieSubTab = { viewModel.selectMovieSubTab(it) },
+                                onSelectSeriesSubTab = { viewModel.selectSeriesSubTab(it) },
+                                onOpenSection = { title, path, items ->
+                                    viewModel.openExploreSection(title, path, items)
+                                    currentTab = CinedorTab.EXPLORE
+                                },
                                 activeNoticeConfig = remoteConfig.takeIf {
                                     it.hasActiveNotice && !remoteConfigState.noticeDismissed
                                 },
@@ -355,6 +407,8 @@ fun CinedorMainShell() {
                                 onBackToHome = { currentTab = CinedorTab.HOME },
                                 onSelectPlatform = { key, label -> viewModel.selectPlatform(key, label) },
                                 onSelectCategoryChip = { viewModel.selectExploreCategoryChip(it) },
+                                onSelectCategoryGroup = { viewModel.selectExploreCategoryGroup(it) },
+                                onSelectResultSourceFilter = { viewModel.setExploreResultSourceFilter(it) },
                                 onUpdateFilter = { cat, genre, yr -> viewModel.updateFilter(cat, genre, yr) },
                                 onLoadMore = { viewModel.loadFilteredCatalog(reset = false) },
                                 onOpenMedia = { viewModel.openMediaDetail(it) },

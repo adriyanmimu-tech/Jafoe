@@ -6,6 +6,7 @@ import android.os.StatFs
 import android.util.Log
 import com.example.data.model.MediaItem
 import com.example.data.model.StreamOption
+import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.MovieBoxDirectClient
 import com.example.ui.components.edgePopMediaOkHttpClient
 import com.example.ui.components.h2MediaOkHttpClient
@@ -197,6 +198,13 @@ class VideoDownloadManager(
                         reqBuilder.header("Referer", ref)
                     } else if (record.refererHeader.isNotBlank()) {
                         reqBuilder.header("Referer", record.refererHeader)
+                    }
+
+                    if (record.streamUrl.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true)) {
+                        val activeKey = CinePulseApiClient.currentActiveApiKey
+                        if (activeKey.isNotBlank()) {
+                            reqBuilder.header("x-api-key", activeKey)
+                        }
                     }
 
                     extraHeaders.forEach { (k, v) ->

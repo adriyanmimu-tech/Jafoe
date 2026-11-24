@@ -120,6 +120,10 @@ fun HomeScreen(
     onToggleReminder: (MediaItem) -> Unit,
     onSportsClick: (SportsMatch) -> Unit,
     onRetry: () -> Unit,
+    onSelectSportsLeague: (String) -> Unit = {},
+    onSelectMovieSubTab: (String) -> Unit = {},
+    onSelectSeriesSubTab: (String) -> Unit = {},
+    onOpenSection: (title: String, categoryPath: String, items: List<MediaItem>) -> Unit = { _, _, _ -> },
     activeNoticeConfig: RemoteAppConfig? = null,
     onDismissNotice: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -132,8 +136,8 @@ fun HomeScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 }
     }
 
-    var selectedMovieSubTab by remember { mutableStateOf("Cinema") }
-    var selectedSeriesSubTab by remember { mutableStateOf("Top Series") }
+    val selectedMovieSubTab = homeState.selectedMovieSubTab
+    val selectedSeriesSubTab = homeState.selectedSeriesSubTab
 
     // MovieBox animated rotating search ticker titles
     val tickerTitles = remember(homeState.feedState) {
@@ -163,45 +167,54 @@ fun HomeScreen(
             (successFeed.trendingItems + successFeed.sections.flatMap { it.items }).distinctBy { it.id }
         }
     }
-    val trendingMovies = remember(allPool, selectedMovieSubTab) {
-        val moviesOnly = allPool.filter { it.mediaType == MediaCategoryType.MOVIE }.ifEmpty { allPool }
-        when (selectedMovieSubTab) {
-            "New Bengali" -> moviesOnly.filter {
-                it.title.contains("bengali", true) ||
-                    it.title.contains("bangla", true) ||
-                    it.languageBadge.contains("ben", true)
-            }.ifEmpty { moviesOnly.drop(3) }
-            "Bollywood" -> moviesOnly.filter {
-                it.title.contains("hindi", true) ||
-                    it.languageBadge.contains("hindi", true) ||
-                    it.country.contains("india", true)
-            }.ifEmpty { moviesOnly.drop(6) }
-            "TOP Movies" -> moviesOnly.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-            else -> moviesOnly
-        }.take(12)
+    val trendingMovies = remember(allPool, selectedMovieSubTab, homeState.subTabMovies) {
+        if (selectedMovieSubTab != "Cinema" && homeState.subTabMovies.isNotEmpty()) {
+            homeState.subTabMovies.take(12)
+        } else {
+            val moviesOnly = allPool.filter { it.mediaType == MediaCategoryType.MOVIE }.ifEmpty { allPool }
+            when (selectedMovieSubTab) {
+                "New Bengali" -> moviesOnly.filter {
+                    it.title.contains("bengali", true) ||
+                        it.title.contains("bangla", true) ||
+                        it.languageBadge.contains("ben", true) ||
+                        it.source.equals("movielinkbd", true)
+                }.ifEmpty { moviesOnly.drop(3) }
+                "Bollywood" -> moviesOnly.filter {
+                    it.title.contains("hindi", true) ||
+                        it.languageBadge.contains("hindi", true) ||
+                        it.country.contains("india", true)
+                }.ifEmpty { moviesOnly.drop(6) }
+                "TOP Movies" -> moviesOnly.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                else -> moviesOnly
+            }.take(12)
+        }
     }
-    val trendingSeries = remember(allPool, selectedSeriesSubTab) {
-        val seriesOnly = allPool.filter {
-            it.mediaType == MediaCategoryType.SERIES ||
-                it.mediaType == MediaCategoryType.ANIME ||
-                it.mediaType == MediaCategoryType.DRAMA
-        }.ifEmpty { allPool.reversed() }
-        when (selectedSeriesSubTab) {
-            "Anime" -> seriesOnly.filter {
-                it.mediaType == MediaCategoryType.ANIME ||
-                    it.genres.any { g -> g.contains("anim", true) }
-            }.ifEmpty { seriesOnly.drop(2) }
-            "Asian Drama" -> seriesOnly.filter {
-                it.country.contains("korea", true) ||
-                    it.country.contains("china", true) ||
-                    it.genres.any { g -> g.contains("drama", true) }
-            }.ifEmpty { seriesOnly.drop(4) }
-            "Indian Drama" -> seriesOnly.filter {
-                it.country.contains("india", true) ||
-                    it.languageBadge.contains("hindi", true)
-            }.ifEmpty { seriesOnly.drop(6) }
-            else -> seriesOnly
-        }.take(12)
+    val trendingSeries = remember(allPool, selectedSeriesSubTab, homeState.subTabSeries) {
+        if (selectedSeriesSubTab != "Top Series" && homeState.subTabSeries.isNotEmpty()) {
+            homeState.subTabSeries.take(12)
+        } else {
+            val seriesOnly = allPool.filter {
+                it.mediaType == MediaCategoryType.SERIES ||
+                    it.mediaType == MediaCategoryType.ANIME ||
+                    it.mediaType == MediaCategoryType.DRAMA
+            }.ifEmpty { allPool.reversed() }
+            when (selectedSeriesSubTab) {
+                "Anime" -> seriesOnly.filter {
+                    it.mediaType == MediaCategoryType.ANIME ||
+                        it.genres.any { g -> g.contains("anim", true) }
+                }.ifEmpty { seriesOnly.drop(2) }
+                "Asian Drama" -> seriesOnly.filter {
+                    it.country.contains("korea", true) ||
+                        it.country.contains("china", true) ||
+                        it.genres.any { g -> g.contains("drama", true) }
+                }.ifEmpty { seriesOnly.drop(4) }
+                "Indian Drama" -> seriesOnly.filter {
+                    it.country.contains("india", true) ||
+                        it.languageBadge.contains("hindi", true)
+                }.ifEmpty { seriesOnly.drop(6) }
+                else -> seriesOnly
+            }.take(12)
+        }
     }
 
     Box(
@@ -259,21 +272,42 @@ fun HomeScreen(
 
                     when (homeState.selectedTab) {
                         "Live Sports" -> {
-                            item(key = "sports_only_header") {
-                                SectionHeaderRow(title = "Live")
-                                Spacer(modifier = Modifier.height(10.dp))
+                            val fromMatches = feed.sportsMatches.map { it.league.trim() }.filter { it.isNotBlank() }
+                            val leagueTabs = (listOf("All") + (fromMatches + homeState.sportsLeagues).distinct()).take(16)
+                            val filteredMatches = if (homeState.selectedSportsLeague == "All") {
+                                feed.sportsMatches
+                            } else {
+                                feed.sportsMatches.filter {
+                                    it.league.contains(homeState.selectedSportsLeague, ignoreCase = true)
+                                }
                             }
-                            if (feed.sportsMatches.isEmpty()) {
+                            item(key = "sports_only_header") {
+                                SectionHeaderRow(title = "Live Sports")
+                                Spacer(modifier = Modifier.height(10.dp))
+                                if (leagueTabs.size > 1) {
+                                    MovieBoxSubFilterRow(
+                                        tabs = leagueTabs,
+                                        selected = homeState.selectedSportsLeague,
+                                        onSelect = onSelectSportsLeague
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+                            }
+                            if (filteredMatches.isEmpty()) {
                                 item(key = "sports_empty") {
                                     Text(
-                                        text = "No live matches scheduled right now. Check back soon.",
+                                        text = if (homeState.selectedSportsLeague == "All") {
+                                            "No live matches scheduled right now. Check back soon."
+                                        } else {
+                                            "No active matches in ${homeState.selectedSportsLeague} right now."
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = TextSecondary,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                     )
                                 }
                             } else {
-                                items(feed.sportsMatches, key = { it.id }) { match ->
+                                items(filteredMatches, key = { it.id }) { match ->
                                     SportsMatchCard(
                                         match = match,
                                         onClick = { onSportsClick(match) },
@@ -427,7 +461,7 @@ fun HomeScreen(
                                     MovieBoxSubFilterRow(
                                         tabs = MovieSubTabs,
                                         selected = selectedMovieSubTab,
-                                        onSelect = { selectedMovieSubTab = it }
+                                        onSelect = onSelectMovieSubTab
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     LazyRow(
@@ -461,7 +495,7 @@ fun HomeScreen(
                                     MovieBoxSubFilterRow(
                                         tabs = SeriesSubTabs,
                                         selected = selectedSeriesSubTab,
-                                        onSelect = { selectedSeriesSubTab = it }
+                                        onSelect = onSelectSeriesSubTab
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     LazyRow(
@@ -542,7 +576,9 @@ fun HomeScreen(
                                     SectionHeaderRow(
                                         title = "\uD83D\uDD25 Trending now",
                                         actionLabel = "All",
-                                        onActionClick = onOpenSearch
+                                        onActionClick = {
+                                            onOpenSection("Fresh in Last 24h", "", homeState.updates24h)
+                                        }
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     LazyRow(
@@ -560,12 +596,14 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 8. Dynamic API Sections (Gems for you, Bollywood, Hollywood, K-Drama, C-Drama...)
+                            // 8. Dynamic API Sections (Gems for you, Bollywood, Hollywood, K-Drama, C-Drama, MovieLinkBD...)
                             items(feed.sections, key = { it.id }) { section ->
                                 SectionHeaderRow(
                                     title = section.title,
                                     actionLabel = "All",
-                                    onActionClick = onOpenSearch
+                                    onActionClick = {
+                                        onOpenSection(section.title, section.categoryPath, section.items)
+                                    }
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 LazyRow(
@@ -674,10 +712,15 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Cinedor Logo (tap cycles source ALL / MovieBox / MovieLinkBD)
+                // Cinedor Logo + compact source pill (tap cycles ALL / MovieBox / MovieLinkBD)
+                val sourcePillLabel = when (preferences.source) {
+                    ContentSource.ALL -> "ALL"
+                    ContentSource.MOVIEBOX -> "MB"
+                    ContentSource.MOVIELINKBD -> "MLBD"
+                }
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             val next = when (preferences.source) {
@@ -687,14 +730,40 @@ fun HomeScreen(
                             }
                             onCycleSource(next)
                         }
+                        .padding(horizontal = 2.dp)
                         .testTag("source_switcher_chip"),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.cinedor_logo),
-                        contentDescription = "Cinedor",
-                        modifier = Modifier.size(34.dp)
+                        contentDescription = "Cinedor source switcher ($sourcePillLabel)",
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .size(32.dp)
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                when (preferences.source) {
+                                    ContentSource.MOVIELINKBD -> CinedorViolet
+                                    ContentSource.MOVIEBOX -> CinedorMagenta
+                                    ContentSource.ALL -> ObsidianCard.copy(alpha = 0.92f)
+                                }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = sourcePillLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp
+                            ),
+                            color = Color.White
+                        )
+                    }
                 }
 
                 // MovieBox Rounded Search Pill with Rotating Trending Title + Cinedor Gradient "Search"

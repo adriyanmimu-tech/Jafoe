@@ -82,6 +82,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.MovieBoxDirectClient
 import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorIcons
@@ -272,8 +273,14 @@ private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
     } else {
         explicitReferer
     }
-    val isProgressiveMp4 = !stream.url.contains(".m3u8", ignoreCase = true) &&
-        !stream.url.contains(".mpd", ignoreCase = true)
+    val isLiveOrAdaptive = stream.format.equals("HLS", ignoreCase = true) ||
+        stream.format.equals("DASH", ignoreCase = true) ||
+        stream.format.equals("LIVE", ignoreCase = true) ||
+        stream.url.contains(".m3u8", ignoreCase = true) ||
+        stream.url.contains("/hls/", ignoreCase = true) ||
+        stream.url.contains(".mpd", ignoreCase = true) ||
+        stream.url.contains("/live/", ignoreCase = true)
+    val isProgressiveMp4 = !isLiveOrAdaptive
 
     return buildList {
         // 1. Chrome TLS 1.2 + HTTP/1.1 + Range: bytes=0- via OkHttp (fastest & avoids Conscrypt TLS 1.3 426)
@@ -455,6 +462,12 @@ fun CinePulseVideoPlayer(
                 if (!activeProfile.referer.isNullOrBlank()) {
                     put("Referer", activeProfile.referer)
                 }
+                if (activeProfile.url.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true)) {
+                    val activeKey = CinePulseApiClient.currentActiveApiKey
+                    if (activeKey.isNotBlank()) {
+                        put("x-api-key", activeKey)
+                    }
+                }
                 stream.headers.forEach { (k, v) ->
                     val skipOrigin = isHakunaUrl && k.equals("Origin", ignoreCase = true)
                     if (!k.equals("User-Agent", ignoreCase = true) &&
@@ -514,8 +527,15 @@ fun CinePulseVideoPlayer(
                 .apply {
                     val itemBuilder = MediaItem.Builder().setUri(Uri.parse(activeProfile.url))
                     when {
-                        activeProfile.url.contains(".m3u8", ignoreCase = true) -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                        activeProfile.url.contains(".mpd", ignoreCase = true) -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                        stream.format.equals("HLS", ignoreCase = true) ||
+                            activeProfile.url.contains(".m3u8", ignoreCase = true) ||
+                            activeProfile.url.contains("/hls/", ignoreCase = true) -> {
+                            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                        }
+                        stream.format.equals("DASH", ignoreCase = true) ||
+                            activeProfile.url.contains(".mpd", ignoreCase = true) -> {
+                            itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                        }
                     }
                     if (effectiveCaption != null && effectiveCaption.url.startsWith("http")) {
                         val mime = when {
@@ -664,14 +684,24 @@ fun CinePulseVideoPlayer(
                 },
                 onError = { errDetail ->
                     Log.w(PLAYER_TAG, "Chromium fallback player failed on ${stream.url}: $errDetail | lastDiag=$lastCdnErrorDiagnostic")
-                    if (!latestOnStreamExhausted(stream, 426)) {
+                    val isCdn426 = lastCdnErrorDiagnostic.contains("HTTP 426", ignoreCase = true)
+                    val code = if (isCdn426) 426 else null
+                    if (!latestOnStreamExhausted(stream, code)) {
                         isBuffering = false
-                        val diagLine = lastCdnErrorDiagnostic.ifBlank { "Chromium error: $errDetail" }
-                        playbackError = Triple(
-                            "CDN Blocked This Network (HTTP 426)",
-                            "MovieBox CDN rejected this cloud preview IP. Install APK on your phone or add CINEPULSE_API_KEY in Secrets.\n$diagLine",
-                            426
-                        )
+                        val diagLine = lastCdnErrorDiagnostic.ifBlank { "Player error: $errDetail" }
+                        playbackError = if (isCdn426) {
+                            Triple(
+                                "CDN Mirror Rejected Link (HTTP 426)",
+                                "This video mirror rejected the current link. Tap Refresh Stream or switch quality/server below.\n$diagLine",
+                                426
+                            )
+                        } else {
+                            Triple(
+                                "Stream Unavailable or Unsupported",
+                                "This link could not be played right now. Tap Refresh Stream or pick another channel/quality.\n$diagLine",
+                                403
+                            )
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize()

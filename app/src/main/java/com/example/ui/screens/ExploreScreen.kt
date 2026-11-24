@@ -79,9 +79,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.CategoryChip
+import com.example.data.model.ContentSource
 import com.example.data.model.MediaCategoryType
 import com.example.data.model.MediaItem
 import com.example.ui.components.ApiErrorOrKeyCard
+import com.example.ui.components.CinedorPosterImage
 import com.example.ui.components.EmptyLibraryCard
 import com.example.ui.components.PosterCard
 import com.example.ui.components.SectionHeaderRow
@@ -135,6 +137,8 @@ fun ExploreScreen(
     onBackToHome: () -> Unit,
     onSelectPlatform: (String?, String) -> Unit,
     onSelectCategoryChip: (CategoryChip) -> Unit,
+    onSelectCategoryGroup: (String) -> Unit = {},
+    onSelectResultSourceFilter: (ContentSource) -> Unit = {},
     onUpdateFilter: (category: String?, genre: String?, year: String?) -> Unit,
     onLoadMore: () -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
@@ -148,6 +152,7 @@ fun ExploreScreen(
     val isShowingResults = state.hasSubmittedSearch ||
         state.selectedPlatform != null ||
         state.selectedCategoryChip != null ||
+        state.customSectionActive ||
         state.selectedGenre != "All" ||
         state.selectedYear != "All"
 
@@ -662,12 +667,60 @@ fun ExploreScreen(
 
                 if (state.categories.isNotEmpty()) {
                     item(key = "api_categories") {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        val categoryGroups = remember(state.categories) {
+                            val groups = state.categories.map { it.group.ifBlank { "Explore" } }.distinct()
+                            listOf("All") + groups
+                        }
+                        val visibleChips = remember(state.categories, state.selectedCategoryGroup) {
+                            if (state.selectedCategoryGroup == "All") {
+                                state.categories
+                            } else {
+                                state.categories.filter {
+                                    it.group.ifBlank { "Explore" }.equals(state.selectedCategoryGroup, ignoreCase = true)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        SectionHeaderRow(title = "Categories & Collections")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (categoryGroups.size > 2) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(categoryGroups) { group ->
+                                    val isGroupSelected = state.selectedCategoryGroup.equals(group, ignoreCase = true)
+                                    FilterChip(
+                                        selected = isGroupSelected,
+                                        onClick = { onSelectCategoryGroup(group) },
+                                        label = {
+                                            Text(
+                                                text = group,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = CinedorTintedSurface,
+                                            selectedLabelColor = CinedorPink,
+                                            containerColor = ObsidianCard,
+                                            labelColor = TextSecondary
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = isGroupSelected,
+                                            borderColor = ObsidianBorder,
+                                            selectedBorderColor = CinedorMagenta
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(state.categories.take(30), key = { it.id }) { chip ->
+                            items(visibleChips, key = { it.id }) { chip ->
                                 val selected = state.selectedCategoryChip?.id == chip.id
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
@@ -818,17 +871,77 @@ fun ExploreScreen(
                     }
 
                     is UiState.Success -> {
-                        val list = itemsState.data
-                        if (list.isEmpty()) {
+                        val allList = itemsState.data
+                        val mbCount = allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
+                        val mlbdCount = allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
+                        val filteredList = when (state.resultSourceFilter) {
+                            ContentSource.ALL -> allList
+                            ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
+                            ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
+                        }
+
+                        if (allList.isNotEmpty()) {
+                            item(key = "results_source_filter_bar") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val filterSpecs = listOf(
+                                        Triple(ContentSource.ALL, "All (${allList.size})", "source_filter_all"),
+                                        Triple(ContentSource.MOVIEBOX, "MovieBox ($mbCount)", "source_filter_moviebox"),
+                                        Triple(ContentSource.MOVIELINKBD, "MovieLinkBD ($mlbdCount)", "source_filter_movielinkbd")
+                                    )
+                                    items(filterSpecs) { (src, label, tag) ->
+                                        val selected = state.resultSourceFilter == src
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSelectResultSourceFilter(src) },
+                                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = if (src == ContentSource.MOVIELINKBD) {
+                                                    CinedorViolet.copy(alpha = 0.28f)
+                                                } else {
+                                                    CinedorTintedSurface
+                                                },
+                                                selectedLabelColor = if (src == ContentSource.MOVIELINKBD) {
+                                                    Color.White
+                                                } else {
+                                                    CinedorPink
+                                                },
+                                                containerColor = ObsidianCard,
+                                                labelColor = TextSecondary
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = ObsidianBorder,
+                                                selectedBorderColor = if (src == ContentSource.MOVIELINKBD) CinedorViolet else CinedorMagenta
+                                            ),
+                                            modifier = Modifier.testTag(tag)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (filteredList.isEmpty()) {
                             item(key = "explore_empty") {
                                 EmptyLibraryCard(
                                     icon = Icons.Rounded.Search,
-                                    title = "No titles matched",
-                                    subtitle = "Try another keyword or tap Back to Charts to explore trending titles."
+                                    title = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
+                                        "No ${state.resultSourceFilter.label} results"
+                                    } else {
+                                        "No titles matched"
+                                    },
+                                    subtitle = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
+                                        "Tap \"All (${allList.size})\" above to view results from the other site."
+                                    } else {
+                                        "Try another keyword or tap Back to Charts to explore trending titles."
+                                    }
                                 )
                             }
                         } else {
-                            items(list.chunked(3)) { rowItems ->
+                            items(filteredList.chunked(3)) { rowItems ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1023,10 +1136,13 @@ private fun RankedChartItemRow(
                 .clip(RoundedCornerShape(8.dp))
                 .background(ObsidianSurfaceVariant)
         ) {
-            AsyncImage(
-                model = item.posterUrl.ifBlank { item.backdropUrl },
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
+            CinedorPosterImage(
+                primaryUrl = item.posterUrl,
+                fallbackUrl = item.backdropUrl,
+                title = item.title,
+                targetWidthPx = 180,
+                targetHeightPx = 250,
+                showTitleOnError = false,
                 modifier = Modifier.fillMaxSize()
             )
 

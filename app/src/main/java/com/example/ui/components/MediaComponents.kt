@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import com.example.data.local.WatchHistoryItem
 import com.example.data.model.MediaCategoryType
@@ -112,10 +116,12 @@ fun HeroBannerCarousel(
             .height(352.dp)
     ) {
         // Full-bleed Hero Artwork synced with active card
-        AsyncImage(
-            model = currentItem.backdropUrl.ifBlank { currentItem.posterUrl },
-            contentDescription = currentItem.title,
-            contentScale = ContentScale.Crop,
+        CinedorPosterImage(
+            primaryUrl = currentItem.backdropUrl,
+            fallbackUrl = currentItem.posterUrl,
+            title = currentItem.title,
+            targetWidthPx = 960,
+            targetHeightPx = 620,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
@@ -239,10 +245,13 @@ fun HeroBannerCarousel(
                 }
 
                 // Protruding 3D Mini-Poster Thumbnail on Left
-                AsyncImage(
-                    model = item.posterUrl.ifBlank { item.backdropUrl },
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                CinedorPosterImage(
+                    primaryUrl = item.posterUrl,
+                    fallbackUrl = item.backdropUrl,
+                    title = item.title,
+                    targetWidthPx = 160,
+                    targetHeightPx = 230,
+                    showTitleOnError = false,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 10.dp, bottom = 6.dp)
@@ -278,6 +287,146 @@ fun GlassBadge(
 }
 
 /**
+ * Fast, resilient poster/backdrop image loader:
+ * - Decodes directly to card pixel bounds with RGB_565 (cuts memory & decode latency ~60%)
+ * - Shows smooth dark shimmer while downloading
+ * - Automatically falls back from primaryUrl -> fallbackUrl if primary fails
+ * - Renders a clean Cinedor-styled title card fallback instead of blank gray boxes
+ */
+@Composable
+fun CinedorPosterImage(
+    primaryUrl: String,
+    fallbackUrl: String = "",
+    title: String,
+    targetWidthPx: Int = 340,
+    targetHeightPx: Int = 500,
+    showTitleOnError: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resolvedPrimary = primaryUrl.trim()
+    val resolvedFallback = fallbackUrl.trim().takeIf { it.isNotBlank() && it != resolvedPrimary }.orEmpty()
+    val effectiveUrl = resolvedPrimary.ifBlank { resolvedFallback }
+
+    if (effectiveUrl.isBlank()) {
+        PosterErrorPlaceholder(title = title, showTitle = showTitleOnError, modifier = modifier)
+        return
+    }
+
+    val request = remember(effectiveUrl, targetWidthPx, targetHeightPx) {
+        ImageRequest.Builder(context)
+            .data(effectiveUrl)
+            .size(targetWidthPx, targetHeightPx)
+            .precision(Precision.INEXACT)
+            .allowRgb565(true)
+            .crossfade(120)
+            .build()
+    }
+
+    SubcomposeAsyncImage(
+        model = request,
+        contentDescription = title,
+        contentScale = ContentScale.Crop,
+        loading = {
+            PosterLoadingShimmer(modifier = Modifier.fillMaxSize())
+        },
+        error = {
+            if (resolvedPrimary.isNotBlank() && resolvedFallback.isNotBlank()) {
+                val fallbackReq = remember(resolvedFallback, targetWidthPx, targetHeightPx) {
+                    ImageRequest.Builder(context)
+                        .data(resolvedFallback)
+                        .size(targetWidthPx, targetHeightPx)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .crossfade(120)
+                        .build()
+                }
+                SubcomposeAsyncImage(
+                    model = fallbackReq,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    loading = { PosterLoadingShimmer(modifier = Modifier.fillMaxSize()) },
+                    error = {
+                        PosterErrorPlaceholder(
+                            title = title,
+                            showTitle = showTitleOnError,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                PosterErrorPlaceholder(
+                    title = title,
+                    showTitle = showTitleOnError,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun PosterLoadingShimmer(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "poster_shimmer")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.62f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "poster_shimmer_alpha"
+    )
+    Box(
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                listOf(
+                    ObsidianSurfaceVariant.copy(alpha = alpha),
+                    ObsidianCard.copy(alpha = (alpha + 0.18f).coerceAtMost(1f))
+                )
+            )
+        )
+    )
+}
+
+@Composable
+private fun PosterErrorPlaceholder(
+    title: String,
+    showTitle: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF231932), ObsidianCard)
+                )
+            )
+            .padding(8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = CinedorIcons.Movie,
+                contentDescription = null,
+                tint = CinedorMagenta.copy(alpha = 0.6f),
+                modifier = Modifier.size(if (showTitle) 24.dp else 18.dp)
+            )
+            if (showTitle && title.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = TextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/**
  * 100% MovieBox-faithful Poster Card:
  * - Rounded card fusing the 2:3 poster image + dark #1B1E23 caption footer strip
  * - Top-right translucent dark language/dub badge ("Hindi", "Punjabi", "Bengali")
@@ -306,12 +455,36 @@ fun PosterCard(
                     .aspectRatio(0.68f)
                     .background(ObsidianSurfaceVariant)
             ) {
-                AsyncImage(
-                    model = item.posterUrl.ifBlank { item.backdropUrl },
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                CinedorPosterImage(
+                    primaryUrl = item.posterUrl,
+                    fallbackUrl = item.backdropUrl,
+                    title = item.title,
+                    targetWidthPx = 320,
+                    targetHeightPx = 470,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Top-left subtle source badge for MovieLinkBD items
+                if (item.source.equals("movielinkbd", ignoreCase = true)) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(CinedorViolet.copy(alpha = 0.88f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "MLBD",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
 
                 // Top-right dark translucent language/quality badge (MovieBox exact style)
                 val badgeText = item.languageBadge.ifBlank { item.qualityBadge }
@@ -411,10 +584,12 @@ fun ContinueWatchingCard(
                     .fillMaxWidth()
                     .height(102.dp)
             ) {
-                AsyncImage(
-                    model = history.posterUrl,
-                    contentDescription = history.title,
-                    contentScale = ContentScale.Crop,
+                CinedorPosterImage(
+                    primaryUrl = history.posterUrl,
+                    title = history.title,
+                    targetWidthPx = 420,
+                    targetHeightPx = 240,
+                    showTitleOnError = false,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
@@ -591,17 +766,25 @@ fun SportsMatchCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Bottom Full-Width Action Pill ("Details" or "Notify Me" in Cinedor accent)
+            // Bottom Full-Width Action Pill ("Watch Live" when stream ready, else "Notify Me")
+            val hasPlayableLiveStream = match.streamOptions.isNotEmpty() ||
+                match.streamUrl.startsWith("http", ignoreCase = true)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(34.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(
-                        if (match.isLive) {
-                            Color.White.copy(alpha = 0.12f)
+                        if (hasPlayableLiveStream) {
+                            Brush.horizontalGradient(
+                                listOf(CinedorViolet.copy(alpha = 0.72f), CinedorMagenta.copy(alpha = 0.72f))
+                            )
+                        } else if (match.isLive) {
+                            Brush.horizontalGradient(
+                                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.10f))
+                            )
                         } else {
-                            CinedorTintedSurface
+                            Brush.horizontalGradient(listOf(CinedorTintedSurface, CinedorTintedSurface))
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -610,7 +793,14 @@ fun SportsMatchCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (!match.isLive) {
+                    if (hasPlayableLiveStream) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else if (!match.isLive) {
                         Icon(
                             imageVector = CinedorIcons.NotificationsNone,
                             contentDescription = null,
@@ -619,12 +809,16 @@ fun SportsMatchCard(
                         )
                     }
                     Text(
-                        text = if (match.isLive) "Details" else "Notify Me",
+                        text = when {
+                            hasPlayableLiveStream -> "Watch Live"
+                            match.isLive -> "Live Score"
+                            else -> "Notify Me"
+                        },
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         ),
-                        color = if (match.isLive) TextPrimary else CinedorMagenta
+                        color = if (hasPlayableLiveStream || match.isLive) TextPrimary else CinedorMagenta
                     )
                 }
             }
@@ -650,10 +844,12 @@ private fun TeamColumn(
             contentAlignment = Alignment.Center
         ) {
             if (logoUrl.isNotBlank()) {
-                AsyncImage(
-                    model = logoUrl,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
+                CinedorPosterImage(
+                    primaryUrl = logoUrl,
+                    title = name,
+                    targetWidthPx = 96,
+                    targetHeightPx = 96,
+                    showTitleOnError = false,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -762,10 +958,12 @@ fun UpcomingReleaseCard(
                     .aspectRatio(0.68f)
                     .background(ObsidianSurfaceVariant)
             ) {
-                AsyncImage(
-                    model = item.posterUrl.ifBlank { item.backdropUrl },
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                CinedorPosterImage(
+                    primaryUrl = item.posterUrl,
+                    fallbackUrl = item.backdropUrl,
+                    title = item.title,
+                    targetWidthPx = 320,
+                    targetHeightPx = 470,
                     modifier = Modifier.fillMaxSize()
                 )
 

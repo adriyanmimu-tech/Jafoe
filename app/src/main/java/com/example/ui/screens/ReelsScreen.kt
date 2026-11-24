@@ -250,11 +250,11 @@ private fun ReelVideoPage(
                 val headers = buildMap {
                     putAll(MovieBoxDirectClient.CHROME_VIDEO_HEADERS)
                     if (activeReferer.isNotBlank()) put("Referer", activeReferer)
-                    if (reel.videoUrl.startsWith(CinePulseApiClient.BASE_URL) &&
-                        BuildConfig.CINEPULSE_API_KEY.isNotBlank() &&
-                        BuildConfig.CINEPULSE_API_KEY != "YOUR_CINEPULSE_API_KEY"
+                    val activeApiKey = CinePulseApiClient.currentActiveApiKey
+                    if (reel.videoUrl.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true) &&
+                        activeApiKey.isNotBlank()
                     ) {
-                        put("x-api-key", BuildConfig.CINEPULSE_API_KEY)
+                        put("x-api-key", activeApiKey)
                     }
                 }
                 val dataSourceFactory: DataSource.Factory = when (refererIndex) {

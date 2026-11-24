@@ -331,6 +331,8 @@ fun DetailPlayerScreen(
             downloads.firstOrNull { it.id == currentDownloadId }
         }
         val isPlayingOfflineNow = state.selectedStream?.url?.startsWith("file://", ignoreCase = true) == true
+        val isSportsLiveItem = ((state.detailState as? UiState.Success)?.data?.item ?: item)
+            .source.equals("sports", ignoreCase = true)
 
         // Scrollable Detail Body + Floating Luminous Bottom "Download" Pill (matching Screenshot 2!)
         Box(
@@ -537,41 +539,43 @@ fun DetailPlayerScreen(
                                 testTag = "detail_share_button"
                             )
                         }
-                        item {
-                            val dlActive = currentDownloadRecord?.isActive == true
-                            val dlDone = currentDownloadRecord?.isCompleted == true
-                            val dlLabel = when {
-                                dlDone -> "Downloaded"
-                                dlActive -> "${currentDownloadRecord?.progressPercent ?: 0}%"
-                                else -> "Download"
-                            }
-                            MovieBoxActionPill(
-                                icon = when {
-                                    dlDone -> CinedorIcons.DownloadDone
-                                    else -> CinedorIcons.Download
-                                },
-                                label = dlLabel,
-                                active = dlDone || dlActive,
-                                onClick = {
-                                    when {
-                                        dlDone && currentDownloadRecord != null && !isPlayingOfflineNow -> {
-                                            onPlayOffline(currentDownloadRecord)
+                        if (!isSportsLiveItem) {
+                            item {
+                                val dlActive = currentDownloadRecord?.isActive == true
+                                val dlDone = currentDownloadRecord?.isCompleted == true
+                                val dlLabel = when {
+                                    dlDone -> "Downloaded"
+                                    dlActive -> "${currentDownloadRecord?.progressPercent ?: 0}%"
+                                    else -> "Download"
+                                }
+                                MovieBoxActionPill(
+                                    icon = when {
+                                        dlDone -> CinedorIcons.DownloadDone
+                                        else -> CinedorIcons.Download
+                                    },
+                                    label = dlLabel,
+                                    active = dlDone || dlActive,
+                                    onClick = {
+                                        when {
+                                            dlDone && currentDownloadRecord != null && !isPlayingOfflineNow -> {
+                                                onPlayOffline(currentDownloadRecord)
+                                            }
+                                            dlActive -> onViewDownloads()
+                                            else -> downloadSheetVisible = true
                                         }
-                                        dlActive -> onViewDownloads()
-                                        else -> downloadSheetVisible = true
-                                    }
-                                },
-                                testTag = "detail_download_pill"
-                            )
-                        }
-                        item {
-                            MovieBoxActionPill(
-                                icon = CinedorIcons.FolderCopy,
-                                label = "View downloads",
-                                active = false,
-                                onClick = onViewDownloads,
-                                testTag = "detail_view_downloads_pill"
-                            )
+                                    },
+                                    testTag = "detail_download_pill"
+                                )
+                            }
+                            item {
+                                MovieBoxActionPill(
+                                    icon = CinedorIcons.FolderCopy,
+                                    label = "View downloads",
+                                    active = false,
+                                    onClick = onViewDownloads,
+                                    testTag = "detail_view_downloads_pill"
+                                )
+                            }
                         }
                         item {
                             MovieBoxActionPill(
@@ -586,7 +590,7 @@ fun DetailPlayerScreen(
                             item {
                                 MovieBoxActionPill(
                                     icon = Icons.Rounded.Refresh,
-                                    label = "Switch Server",
+                                    label = if (isSportsLiveItem) "Refresh Live" else "Switch Server",
                                     active = false,
                                     onClick = onRetryStream,
                                     testTag = "detail_refresh_stream"
@@ -621,7 +625,7 @@ fun DetailPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Resources",
+                            text = if (isSportsLiveItem) "Live Channels" else "Resources",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
@@ -629,7 +633,11 @@ fun DetailPlayerScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Streamed via ${(detail?.item ?: item).source.uppercase()}",
+                            text = if (isSportsLiveItem) {
+                                "Live Sports Feed"
+                            } else {
+                                "Streamed via ${(detail?.item ?: item).source.uppercase()}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -1075,7 +1083,8 @@ fun DetailPlayerScreen(
             }
         }
 
-            // Floating Luminous Bottom "Download" Pill CTA (exact Screenshot 2 position & Obsidian Aurora glow!)
+            // Floating Luminous Bottom "Download" Pill CTA (hidden for Live Sports streams)
+            if (!isSportsLiveItem) {
             val floatingIsDownloading = currentDownloadRecord?.isActive == true
             val floatingIsCompleted = currentDownloadRecord?.isCompleted == true
             Box(
@@ -1172,6 +1181,7 @@ fun DetailPlayerScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

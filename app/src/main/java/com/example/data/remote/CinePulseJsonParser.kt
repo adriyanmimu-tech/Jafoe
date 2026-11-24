@@ -43,14 +43,33 @@ object CinePulseJsonParser {
         return ""
     }
 
+    private fun normalizeImageUrl(raw: String, workerBaseUrl: String = CinePulseApiClient.BASE_URL): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return ""
+        return when {
+            trimmed.startsWith("https://", ignoreCase = true) ||
+                trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") && workerBaseUrl.startsWith("http") ->
+                workerBaseUrl.trimEnd('/') + trimmed
+            else -> ""
+        }
+    }
+
     private fun JSONObject.extractImageUrl(vararg keys: String): String {
         for (key in keys) {
             val raw = opt(key)
             when (raw) {
-                is String -> if (raw.startsWith("http")) return raw.trim()
+                is String -> {
+                    val normalized = normalizeImageUrl(raw)
+                    if (normalized.isNotEmpty()) return normalized
+                }
                 is JSONObject -> {
-                    val nested = raw.firstNonBlank("url", "src", "image", "cover", "poster", "thumbnail", "high", "original")
-                    if (nested.startsWith("http")) return nested
+                    val nested = raw.firstNonBlank(
+                        "url", "src", "image", "cover", "poster", "thumbnail", "high", "original", "path"
+                    )
+                    val normalized = normalizeImageUrl(nested)
+                    if (normalized.isNotEmpty()) return normalized
                 }
             }
         }
@@ -76,13 +95,28 @@ object CinePulseJsonParser {
             .ifBlank { title }
 
         val poster = obj.extractImageUrl(
-            "poster", "posterUrl", "cover", "coverUrl", "thumbnail", "thumb", "image", "img", "verticalCover", "pic"
+            "poster", "posterUrl", "poster_url", "cover", "coverUrl", "cover_url",
+            "thumbnail", "thumb", "thumbUrl", "image", "img", "imgUrl", "verticalCover", "pic", "picUrl"
         )
         val backdrop = obj.extractImageUrl(
-            "backdrop", "backdropUrl", "banner", "bannerUrl", "horizontalCover", "still", "cover"
+            "backdrop", "backdropUrl", "banner", "bannerUrl", "horizontalCover", "still", "cover", "image"
         ).ifBlank { poster }
 
-        val source = obj.firstNonBlank("source", "provider", "site").ifBlank { defaultSource }
+        val detailPath = obj.firstNonBlank("detailPath", "url", "link", "slug", "href")
+        val rawSource = obj.firstNonBlank("source", "provider", "site")
+        val source = when {
+            rawSource.contains("movielink", ignoreCase = true) ||
+                rawSource.equals("mlbd", ignoreCase = true) -> "movielinkbd"
+            rawSource.contains("moviebox", ignoreCase = true) ||
+                rawSource.equals("mbox", ignoreCase = true) -> "moviebox"
+            rawSource.isNotBlank() && !rawSource.equals("all", ignoreCase = true) -> rawSource.lowercase()
+            defaultSource.equals("movielinkbd", ignoreCase = true) -> "movielinkbd"
+            detailPath.contains("movielinkbd", ignoreCase = true) ||
+                poster.contains("movielinkbd", ignoreCase = true) ||
+                id.startsWith("mlbd", ignoreCase = true) ||
+                (id.contains("/") && !id.all(Char::isDigit)) -> "movielinkbd"
+            else -> "moviebox"
+        }
         val rawType = obj.firstNonBlank("subjectType", "type", "mediaType", "category", "contentType")
         val type = when (rawType) {
             "1" -> MediaCategoryType.MOVIE
@@ -100,14 +134,13 @@ object CinePulseJsonParser {
 
         val languageBadge = obj.firstNonBlank("dubs", "language", "lang", "audio", "subtitles", "badge", "corner")
             .ifBlank {
-                val bracket = Regex("\\[(Hindi|Bengali|English|Dual Audio|Sub|Dub|Tamil|Telugu|Punjabi)]", RegexOption.IGNORE_CASE)
+                val bracket = Regex("\\[(Hindi|Bengali|Bangla|English|Dual Audio|Sub|Dub|Tamil|Telugu|Punjabi)]", RegexOption.IGNORE_CASE)
                     .find(title)?.groupValues?.getOrNull(1).orEmpty()
                 bracket
             }
             .take(28)
 
         val qualityBadge = obj.firstNonBlank("quality", "resolution", "hd", "tag").take(16)
-        val detailPath = obj.firstNonBlank("detailPath", "url", "link", "slug")
         val description = obj.firstNonBlank("description", "overview", "synopsis", "plot", "intro")
         val country = obj.firstNonBlank("countryName", "country", "region")
         val booked = obj.firstNonBlank("bookedCount", "bookings", "appointments")
@@ -193,8 +226,17 @@ object CinePulseJsonParser {
                             }
                         }
                     }
-                    // Handle dual-site separated blocks (moviebox / movielinkbd)
-                    listOf("moviebox" to "moviebox", "movielinkbd" to "movielinkbd", "sources" to sourceHint, "data" to sourceHint)
+                    // Handle dual-site separated blocks (moviebox / movielinkbd / mlbd / sites)
+                    listOf(
+                        "moviebox" to "moviebox",
+                        "mbox" to "moviebox",
+                        "movielinkbd" to "movielinkbd",
+                        "mlbd" to "movielinkbd",
+                        "movieLinkBd" to "movielinkbd",
+                        "sources" to sourceHint,
+                        "sites" to sourceHint,
+                        "data" to sourceHint
+                    )
                         .forEach { (key, nextSource) ->
                             val child = node.opt(key)
                             if (child is JSONObject || child is JSONArray) {
@@ -345,12 +387,31 @@ object CinePulseJsonParser {
         val root = runCatching { JSONObject(jsonString) }.getOrNull() ?: return HomeFeed()
         val dataNode = root.optJSONObject("data") ?: root
 
-        extractFromBlock(dataNode, "moviebox")
+        val hasDualBlocks = dataNode.has("moviebox") || dataNode.has("movielinkbd") ||
+            dataNode.has("mlbd") || root.has("moviebox") || root.has("movielinkbd") || root.has("mlbd")
 
-        listOf("moviebox" to "moviebox", "movielinkbd" to "movielinkbd").forEach { (key, src) ->
-            val sub = dataNode.optJSONObject(key) ?: root.optJSONObject(key)
-            if (sub != null) {
-                extractFromBlock(sub, src)
+        if (!hasDualBlocks) {
+            extractFromBlock(dataNode, "moviebox")
+        } else {
+            // Still collect any top-level banners/sections/sports present alongside dual blocks
+            extractFromBlock(dataNode, "moviebox")
+        }
+
+        listOf(
+            "moviebox" to "moviebox",
+            "mbox" to "moviebox",
+            "movielinkbd" to "movielinkbd",
+            "mlbd" to "movielinkbd",
+            "movieLinkBd" to "movielinkbd"
+        ).forEach { (key, src) ->
+            val sub = dataNode.opt(key) ?: root.opt(key)
+            when (sub) {
+                is JSONObject -> extractFromBlock(sub, src)
+                is JSONArray -> addSection(
+                    title = if (src == "movielinkbd") "MovieLinkBD Latest" else "Featured Picks",
+                    rawItems = sub,
+                    sourceHint = src
+                )
             }
         }
 
@@ -375,12 +436,72 @@ object CinePulseJsonParser {
             is JSONObject -> {
                 val arr = root.optJSONArray("matches")
                     ?: root.optJSONArray("liveList")
+                    ?: root.optJSONArray("matchList")
                     ?: root.optJSONArray("items")
                     ?: root.optJSONArray("list")
                     ?: root.optJSONArray("data")
                 if (arr != null) parseSportsArray(arr) else emptyList()
             }
             else -> emptyList()
+        }
+    }
+
+    fun parseSportsLeagues(jsonString: String): List<String> {
+        val out = mutableListOf<String>()
+        val root = unwrapRoot(jsonString) ?: return emptyList()
+
+        fun collect(arr: JSONArray) {
+            for (i in 0 until arr.length()) {
+                val elem = arr.opt(i)
+                val name = when (elem) {
+                    is String -> elem.trim()
+                    is JSONObject -> elem.firstNonBlank("name", "leagueName", "title", "league", "label")
+                    else -> ""
+                }
+                if (name.isNotBlank()) out.add(name)
+            }
+        }
+
+        when (root) {
+            is JSONArray -> collect(root)
+            is JSONObject -> {
+                listOf("leagues", "items", "list", "competitions", "tournaments", "data").forEach { k ->
+                    root.optJSONArray(k)?.let { collect(it) }
+                }
+            }
+        }
+        return out.distinct()
+    }
+
+    private fun looksLikePlayableMediaUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        // Exclude obvious HTML match detail pages unless they are worker stream proxies
+        if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.contains("/match-detail") || lower.contains("/detail?")) {
+            return false
+        }
+        return lower.contains(".m3u8") ||
+            lower.contains(".mp4") ||
+            lower.contains(".mpd") ||
+            lower.contains(".flv") ||
+            lower.contains(".ts") ||
+            lower.contains("/hls/") ||
+            lower.contains("/live/") ||
+            lower.contains("stream") ||
+            lower.contains("manifest") ||
+            lower.contains("play") ||
+            lower.contains("cdn") ||
+            lower.startsWith(CinePulseApiClient.BASE_URL.lowercase())
+    }
+
+    private fun detectSportsStreamFormat(url: String, explicitFormat: String = ""): String {
+        if (explicitFormat.isNotBlank()) return explicitFormat.uppercase()
+        val lower = url.lowercase()
+        return when {
+            lower.contains(".m3u8") || lower.contains("/hls/") || lower.contains("hls") || lower.contains("live") -> "HLS"
+            lower.contains(".mpd") -> "DASH"
+            lower.contains(".mp4") -> "MP4"
+            else -> "LIVE"
         }
     }
 
@@ -407,7 +528,76 @@ object CinePulseJsonParser {
             val status = obj.firstNonBlank("statusText", "status", "matchStatus", "state")
             val isLive = obj.optBoolean("isLive", false) ||
                 status.contains("live", ignoreCase = true) ||
-                status.contains("playing", ignoreCase = true)
+                status.contains("playing", ignoreCase = true) ||
+                status.equals("1", ignoreCase = true)
+
+            val matchStreams = mutableListOf<StreamOption>()
+            val seenStreamUrls = mutableSetOf<String>()
+
+            fun addMatchStream(rawUrl: String, label: String, explicitFmt: String = "", headers: Map<String, String> = emptyMap()) {
+                val trimmed = rawUrl.trim().let { u ->
+                    if (u.startsWith("/")) CinePulseApiClient.BASE_URL.trimEnd('/') + u else u
+                }
+                if (!looksLikePlayableMediaUrl(trimmed) || !seenStreamUrls.add(trimmed)) return
+                val fmt = detectSportsStreamFormat(trimmed, explicitFmt)
+                matchStreams.add(
+                    StreamOption(
+                        id = "sport_stream_${matchStreams.size}",
+                        label = label.ifBlank { "Live Feed ${matchStreams.size + 1}" },
+                        quality = "HD",
+                        url = trimmed,
+                        format = fmt,
+                        headers = headers
+                    )
+                )
+            }
+
+            // Collect multi-channel / multi-source sports stream arrays if present
+            listOf("streams", "channels", "liveUrls", "playUrls", "sources", "links", "signalList").forEach { key ->
+                val sArr = obj.optJSONArray(key) ?: return@forEach
+                for (j in 0 until sArr.length()) {
+                    val elem = sArr.opt(j)
+                    when (elem) {
+                        is String -> addMatchStream(elem, "Channel ${j + 1}")
+                        is JSONObject -> {
+                            val chName = elem.firstNonBlank("name", "title", "label", "channel", "quality")
+                                .ifBlank { "Channel ${j + 1}" }
+                            val chHeaders = LinkedHashMap<String, String>()
+                            val ref = elem.firstNonBlank("referer", "Referer")
+                            if (ref.startsWith("http")) chHeaders["Referer"] = ref
+                            elem.optJSONObject("headers")?.let { hObj ->
+                                val ks = hObj.keys()
+                                while (ks.hasNext()) {
+                                    val hk = ks.next()
+                                    val hv = hObj.optString(hk)
+                                    if (hv.isNotBlank()) chHeaders[hk] = hv
+                                }
+                            }
+                            val fmt = elem.firstNonBlank("format", "type")
+                            val proxy = elem.firstNonBlank("proxyUrl", "workerUrl")
+                            if (proxy.isNotBlank()) addMatchStream(proxy, "$chName • Proxy", fmt, chHeaders)
+                            val direct = elem.firstNonBlank("m3u8", "hlsUrl", "hls", "streamUrl", "playUrl", "url", "flvUrl", "src")
+                            if (direct.isNotBlank()) addMatchStream(direct, chName, fmt, chHeaders)
+                        }
+                    }
+                }
+            }
+
+            // Collect direct scalar stream fields
+            val directHeaders = LinkedHashMap<String, String>()
+            val objRef = obj.firstNonBlank("referer", "Referer")
+            if (objRef.startsWith("http")) directHeaders["Referer"] = objRef
+            listOf("proxyUrl", "m3u8", "hlsUrl", "streamUrl", "playUrl", "liveUrl", "flvUrl", "url").forEach { key ->
+                val candidate = obj.firstNonBlank(key)
+                if (candidate.isNotBlank()) {
+                    val lbl = if (key == "proxyUrl") "Live Proxy • HD" else "Live Stream • HD"
+                    addMatchStream(candidate, lbl, headers = directHeaders)
+                }
+            }
+
+            val detailUrl = obj.firstNonBlank("detailUrl", "webUrl", "matchUrl", "url")
+                .takeIf { it.startsWith("http") }
+                .orEmpty()
 
             out.add(
                 SportsMatch(
@@ -415,13 +605,17 @@ object CinePulseJsonParser {
                     league = obj.firstNonBlank("league", "leagueName", "tournament", "competition").ifBlank { "Live Sports" },
                     homeTeam = homeName.ifBlank { "Home" },
                     awayTeam = awayName.ifBlank { "Away" },
-                    homeLogo = team1Obj?.extractImageUrl("logo", "avatar", "icon", "image").orEmpty(),
-                    awayLogo = team2Obj?.extractImageUrl("logo", "avatar", "icon", "image").orEmpty(),
+                    homeLogo = team1Obj?.extractImageUrl("logo", "avatar", "icon", "image")
+                        ?.ifBlank { obj.extractImageUrl("homeLogo", "team1Logo") }.orEmpty(),
+                    awayLogo = team2Obj?.extractImageUrl("logo", "avatar", "icon", "image")
+                        ?.ifBlank { obj.extractImageUrl("awayLogo", "team2Logo") }.orEmpty(),
                     scoreText = scoreText,
                     statusText = status.ifBlank { if (isLive) "LIVE" else "Upcoming" },
                     startTime = obj.firstNonBlank("startTime", "time", "kickoff", "date"),
                     isLive = isLive,
-                    streamUrl = obj.firstNonBlank("streamUrl", "url", "playUrl")
+                    streamUrl = matchStreams.firstOrNull()?.url.orEmpty(),
+                    streamOptions = matchStreams,
+                    detailUrl = detailUrl
                 )
             )
         }

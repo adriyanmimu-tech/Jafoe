@@ -87,7 +87,9 @@ data class SportsMatch(
     val statusText: String = "",
     val startTime: String = "",
     val isLive: Boolean = false,
-    val streamUrl: String = ""
+    val streamUrl: String = "",
+    val streamOptions: List<StreamOption> = emptyList(),
+    val detailUrl: String = ""
 )
 
 data class HomeFeed(
@@ -197,16 +199,23 @@ data class FilterOptions(
         "drama" to "Dramas"
     ),
     val platforms: List<Pair<String, String>> = listOf(
-        "Netflix" to "Netflix",
-        "Hoichoi" to "Hoichoi",
-        "PrimeVideo" to "Prime Video",
-        "Zee5" to "ZEE5",
-        "Disney" to "Disney+",
-        "AppleTV" to "Apple TV+",
-        "Viu" to "Viu",
-        "Hulu" to "Hulu",
         "chorki" to "Chorki",
-        "Showmax" to "Showmax"
+        "hoichoi" to "Hoichoi",
+        "bongo" to "Bongo",
+        "netflix" to "Netflix",
+        "prime" to "Prime Video",
+        "disney" to "Disney+",
+        "zee5" to "ZEE5",
+        "sonyliv" to "SonyLIV",
+        "jiocinema" to "JioCinema",
+        "hotstar" to "Hotstar",
+        "appletv" to "Apple TV+",
+        "max" to "Max",
+        "hulu" to "Hulu",
+        "viu" to "Viu",
+        "crunchyroll" to "Crunchyroll",
+        "paramount" to "Paramount+",
+        "showmax" to "Showmax"
     )
 )
 

@@ -115,13 +115,13 @@ fun HeroBannerCarousel(
             .fillMaxWidth()
             .height(352.dp)
     ) {
-        // Full-bleed Hero Artwork synced with active card
+        // Full-bleed Ultra-HD Hero Artwork synced with active card
         CinedorPosterImage(
             primaryUrl = currentItem.backdropUrl,
             fallbackUrl = currentItem.posterUrl,
             title = currentItem.title,
-            targetWidthPx = 960,
-            targetHeightPx = 620,
+            targetWidthPx = 1440,
+            targetHeightPx = 960,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
@@ -164,15 +164,21 @@ fun HeroBannerCarousel(
                     .clickable { onPlayClick(item) }
                     .testTag("hero_play_button")
             ) {
-                // Dark rounded card body (sits slightly below the protruding mini-poster top)
+                // Dark rounded glass card body with subtle top specular rim
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = ObsidianCard.copy(alpha = 0.94f),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(68.dp)
-                        .border(0.75.dp, ObsidianBorder.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .border(
+                            width = 0.85.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.18f), ObsidianBorder.copy(alpha = 0.45f))
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
                 ) {
                     Row(
                         modifier = Modifier
@@ -225,40 +231,49 @@ fun HeroBannerCarousel(
 
                         Spacer(modifier = Modifier.width(10.dp))
 
-                        // Cinedor Logo-Gradient Circular Play Button (replaces MovieBox green circle)
+                        // 3D Glossy Emerald Play Gem
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Brush.linearGradient(CinedorGradientColors))
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFF8CFFC9),
+                                            Color(0xFF00E676),
+                                            Color(0xFF009B50)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
                                 .clickable { onPlayClick(item) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = stringResource(R.string.play_now),
-                                tint = ObsidianBackground,
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
                     }
                 }
 
-                // Protruding 3D Mini-Poster Thumbnail on Left
+                // Protruding HD Mini-Poster Thumbnail on Left
                 CinedorPosterImage(
                     primaryUrl = item.posterUrl,
                     fallbackUrl = item.backdropUrl,
                     title = item.title,
-                    targetWidthPx = 160,
-                    targetHeightPx = 230,
+                    targetWidthPx = 320,
+                    targetHeightPx = 460,
                     showTitleOnError = false,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 10.dp, bottom = 6.dp)
                         .size(width = 52.dp, height = 74.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(ObsidianSurfaceVariant)
-                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(7.dp))
+                        .border(0.85.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
                 )
             }
         }
@@ -298,8 +313,8 @@ fun CinedorPosterImage(
     primaryUrl: String,
     fallbackUrl: String = "",
     title: String,
-    targetWidthPx: Int = 340,
-    targetHeightPx: Int = 500,
+    targetWidthPx: Int = 540,
+    targetHeightPx: Int = 810,
     showTitleOnError: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -317,9 +332,10 @@ fun CinedorPosterImage(
         ImageRequest.Builder(context)
             .data(effectiveUrl)
             .size(targetWidthPx, targetHeightPx)
-            .precision(Precision.INEXACT)
-            .allowRgb565(true)
-            .crossfade(120)
+            .precision(Precision.EXACT)
+            .allowRgb565(false)
+            .allowHardware(true)
+            .crossfade(140)
             .build()
     }
 
@@ -336,9 +352,10 @@ fun CinedorPosterImage(
                     ImageRequest.Builder(context)
                         .data(resolvedFallback)
                         .size(targetWidthPx, targetHeightPx)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(120)
+                        .precision(Precision.EXACT)
+                        .allowRgb565(false)
+                        .allowHardware(true)
+                        .crossfade(140)
                         .build()
                 }
                 SubcomposeAsyncImage(
@@ -441,10 +458,17 @@ fun PosterCard(
     rankNumber: Int? = null
 ) {
     Surface(
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(10.dp),
         color = ObsidianCard,
         modifier = modifier
             .width(116.dp)
+            .border(
+                width = 0.7.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.03f))
+                ),
+                shape = RoundedCornerShape(10.dp)
+            )
             .clickable(onClick = onClick)
             .testTag("poster_card_${item.id.take(16)}")
     ) {
@@ -459,8 +483,8 @@ fun PosterCard(
                     primaryUrl = item.posterUrl,
                     fallbackUrl = item.backdropUrl,
                     title = item.title,
-                    targetWidthPx = 320,
-                    targetHeightPx = 470,
+                    targetWidthPx = 480,
+                    targetHeightPx = 720,
                     modifier = Modifier.fillMaxSize()
                 )
 

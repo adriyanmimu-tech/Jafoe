@@ -375,4 +375,25 @@ object CinedorIcons {
             autoMirror = true
         )
     }
+
+    val Layers: ImageVector by lazy {
+        icon(
+            "Layers",
+            "M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z"
+        )
+    }
+
+    val ShareForward: ImageVector by lazy {
+        icon(
+            "ShareForward",
+            "M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"
+        )
+    }
+
+    val NewReleases: ImageVector by lazy {
+        icon(
+            "NewReleases",
+            "M23 12l-2.44-2.78.34-3.68-3.61-.82-1.89-3.18L12 3 8.6 1.54 6.71 4.72l-3.61.81.34 3.68L1 12l2.44 2.78-.34 3.69 3.61.82 1.89 3.18L12 21l3.4 1.46 1.89-3.18 3.61-.82-.34-3.68L23 12zm-10 5h-2v-2h2v2zm0-4h-2V7h2v6z"
+        )
+    }
 }

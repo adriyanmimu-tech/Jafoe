@@ -68,7 +68,6 @@ import com.example.data.model.SportsMatch
 import com.example.data.remote.RemoteAppConfig
 import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CategoryBannerChip
-import com.example.ui.components.ContinueWatchingCard
 import com.example.ui.components.HeroBannerCarousel
 import com.example.ui.components.PosterCard
 import com.example.ui.components.RemoteNoticeBanner
@@ -261,11 +260,6 @@ fun HomeScreen(
                             onRetry = onRetry
                         )
                     }
-                    if (history.isNotEmpty()) {
-                        item(key = "continue_watching_fallback") {
-                            ContinueWatchingSection(history = history, onResumeHistory = onResumeHistory)
-                        }
-                    }
                 }
 
                 is UiState.Success -> {
@@ -423,15 +417,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 2. Continue Watching (appears automatically once user plays anything)
-                            if (history.isNotEmpty()) {
-                                item(key = "continue_watching") {
-                                    ContinueWatchingSection(history = history, onResumeHistory = onResumeHistory)
-                                    Spacer(modifier = Modifier.height(18.dp))
-                                }
-                            }
-
-                            // 3. "Live" Sports Section (exact MovieBox match card row)
+                            // 2. "Live" Sports Section (exact MovieBox match card row)
                             if (feed.sportsMatches.isNotEmpty()) {
                                 item(key = "live_sports_shelf") {
                                     SectionHeaderRow(
@@ -890,28 +876,6 @@ private fun MovieBoxSubFilterRow(
                         fontSize = 13.sp
                     ),
                     color = if (isSelected) Color.White else TextSecondary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueWatchingSection(
-    history: List<WatchHistoryItem>,
-    onResumeHistory: (WatchHistoryItem) -> Unit
-) {
-    Column {
-        SectionHeaderRow(title = "Continue Watching")
-        Spacer(modifier = Modifier.height(10.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(history.take(10), key = { it.id }) { entry ->
-                ContinueWatchingCard(
-                    history = entry,
-                    onClick = { onResumeHistory(entry) }
                 )
             }
         }

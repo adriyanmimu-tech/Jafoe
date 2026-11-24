@@ -131,20 +131,21 @@ class MainActivity : ComponentActivity() {
 
             ImageLoader.Builder(applicationContext)
                 .okHttpClient(imageOkHttp)
-                .allowRgb565(true)
+                .allowRgb565(false)
+                .allowHardware(true)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.30)
+                        .maxSizePercent(0.32)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(cacheDir.resolve("cinedor_image_cache"))
-                        .maxSizeBytes(150L * 1024L * 1024L)
+                        .maxSizeBytes(200L * 1024L * 1024L)
                         .build()
                 }
                 .respectCacheHeaders(false)
-                .crossfade(120)
+                .crossfade(140)
                 .build()
         }
 
@@ -210,10 +211,23 @@ fun CinedorMainShell() {
     val remoteConfigState by viewModel.remoteConfigState.collectAsStateWithLifecycle()
 
     val watchlist = (watchlistState as? UiState.Success)?.data.orEmpty()
+    val watchlistIds = remember(watchlist) {
+        watchlist.map { it.contentId }.toSet() + watchlist.map { it.id }.toSet()
+    }
     val history = (historyState as? UiState.Success)?.data.orEmpty()
     val reminders = (remindersState as? UiState.Success)?.data.orEmpty()
     val activeDownloadCount = remember(downloads) { downloads.count { it.isActive } }
     val readyOfflineCount = remember(downloads) { downloads.count { it.status == DownloadStatus.COMPLETED } }
+    val liveRecommendations = remember(homeState.feedState) {
+        val feed = (homeState.feedState as? UiState.Success)?.data
+        if (feed == null) {
+            emptyList()
+        } else {
+            (feed.trendingItems + feed.sections.flatMap { it.items })
+                .distinctBy { "${it.source.lowercase()}:${it.id}" }
+                .take(12)
+        }
+    }
 
     // Live poster preview for the raised circular "Shorts" center button
     val shortsThumbUrl = remember(reelsState.reelsState, homeState.feedState) {
@@ -224,6 +238,7 @@ fun CinedorMainShell() {
     }
 
     var currentTab by rememberSaveable { mutableStateOf(CinedorTab.HOME) }
+    var isShortsFullScreen by remember { mutableStateOf(false) }
     var showSecretControl by remember { mutableStateOf(false) }
     var bypassMaintenanceForOffline by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -419,11 +434,14 @@ fun CinedorMainShell() {
 
                             CinedorTab.REELS -> ReelsScreen(
                                 state = reelsState,
+                                trendingFallback = liveRecommendations,
+                                watchlistIds = watchlistIds,
                                 onEnsureLoaded = { viewModel.ensureReelsLoaded() },
                                 onLoadMore = { viewModel.loadReels(reset = false) },
                                 onOpenFullMedia = { viewModel.openMediaDetail(it) },
                                 onToggleWatchlist = { viewModel.toggleWatchlist(it) },
-                                onRetry = { viewModel.loadReels(reset = true) }
+                                onRetry = { viewModel.loadReels(reset = true) },
+                                onFullScreenPlayerChanged = { isShortsFullScreen = it }
                             )
 
                             CinedorTab.DOWNLOADS -> DownloadsScreen(
@@ -431,12 +449,14 @@ fun CinedorMainShell() {
                                 availableStorageBytes = remember(downloads.size) {
                                     viewModel.getAvailableStorageBytes()
                                 },
+                                forYouRecommendations = liveRecommendations,
                                 onPlayOffline = { viewModel.openOfflineDownload(it) },
                                 onPauseDownload = { viewModel.pauseOfflineDownload(it) },
                                 onRetryDownload = { viewModel.retryOfflineDownload(it) },
                                 onDeleteDownload = { viewModel.deleteOfflineDownload(it) },
                                 onClearAllDownloads = { viewModel.clearAllDownloads() },
-                                onExploreClick = { currentTab = CinedorTab.EXPLORE }
+                                onExploreClick = { currentTab = CinedorTab.EXPLORE },
+                                onOpenMedia = { viewModel.openMediaDetail(it) }
                             )
 
                             CinedorTab.ME -> LibraryProfileScreen(
@@ -477,8 +497,8 @@ fun CinedorMainShell() {
                     }
                 }
 
-                // Premium 3D Sculpted 5-Tab Bottom Bar with Raised Center Shorts Orb & Downloads Tab
-                if (!useNavRail) {
+                // Sleek Dark Cinema 5-Tab Bottom Bar with Raised Center SHORTS Orb (hidden in Full-Screen Shorts Player)
+                if (!useNavRail && !(currentTab == CinedorTab.REELS && isShortsFullScreen)) {
                     val activeDestination = when (currentTab) {
                         CinedorTab.HOME -> CinedorNavDestination.HOME
                         CinedorTab.EXPLORE -> CinedorNavDestination.EXPLORE

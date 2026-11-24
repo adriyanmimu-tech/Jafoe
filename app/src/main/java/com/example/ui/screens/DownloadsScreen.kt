@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,8 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,9 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,13 +66,10 @@ import coil.compose.AsyncImage
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadedMediaItem
 import com.example.data.local.formatBytesDisplay
+import com.example.data.model.MediaItem
 import com.example.ui.theme.CinemaGold
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinedorEmerald
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CinedorMagenta
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorTintedSurface
-import com.example.ui.theme.CinedorViolet
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
@@ -77,31 +79,26 @@ import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.io.File
 
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadedMediaItem>,
     availableStorageBytes: Long,
+    forYouRecommendations: List<MediaItem> = emptyList(),
     onPlayOffline: (DownloadedMediaItem) -> Unit,
     onPauseDownload: (String) -> Unit,
     onRetryDownload: (DownloadedMediaItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
     onClearAllDownloads: () -> Unit,
     onExploreClick: () -> Unit,
+    onOpenMedia: (MediaItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Offline Ready, 2=Active
+    var selectedFilter by remember { mutableIntStateOf(0) } // 0=CineDrop (All), 1=Offline Ready, 2=In Progress
     var showClearConfirm by remember { mutableStateOf(false) }
 
     val completedCount = remember(downloads) { downloads.count { it.status == DownloadStatus.COMPLETED } }
-    val activeCount = remember(downloads) { downloads.count { it.isActive } }
-    val totalUsedBytes = remember(downloads) {
-        downloads.sumOf { item ->
-            val diskLen = item.localFilePath.takeIf { it.isNotBlank() }?.let { File(it).length() } ?: 0L
-            if (diskLen > 0L) diskLen else item.downloadedBytes.coerceAtLeast(0L)
-        }
-    }
+    val inProgressCount = remember(downloads) { downloads.count { it.status != DownloadStatus.COMPLETED } }
 
     val filteredList = remember(downloads, selectedFilter) {
         when (selectedFilter) {
@@ -119,7 +116,7 @@ fun DownloadsScreen(
             .testTag("downloads_screen"),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // Top Header Bar
+        // Top Header Bar: Bold "Downloads" + sleek dark pill CTA on right
         item(key = "downloads_top_bar") {
             Row(
                 modifier = Modifier
@@ -128,25 +125,26 @@ fun DownloadsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(
-                        text = "Downloads",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.3).sp
-                        ),
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Watch saved movies & episodes anytime offline",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
-                    )
-                }
+                Text(
+                    text = "Downloads",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 26.sp,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = TextPrimary
+                )
+
                 if (downloads.isNotEmpty()) {
-                    TextButton(
-                        onClick = { showClearConfirm = true },
-                        modifier = Modifier.testTag("downloads_clear_all_button")
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF1E222A))
+                            .clickable { showClearConfirm = true }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .testTag("downloads_clear_all_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = CinedorIcons.DeleteSweep,
@@ -154,235 +152,140 @@ fun DownloadsScreen(
                             tint = ErrorRed,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear", color = ErrorRed, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = "Clear All",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = ErrorRed
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF1E222A))
+                            .clickable(onClick = onExploreClick)
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .testTag("downloads_top_explore_pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = CinedorIcons.FolderCopy,
+                            contentDescription = "Browse movies",
+                            tint = CinedorEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Browse",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = CinedorEmerald
+                        )
                     }
                 }
             }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.8.dp)
         }
 
-        // Obsidian Aurora Storage & Offline Vault Summary Card
-        item(key = "downloads_storage_card") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = ObsidianCard,
+        // Sub-Header Row: "Downloaded" + real live free device storage ("166.6GB available")
+        item(key = "downloads_subheader") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                CinedorViolet.copy(alpha = 0.45f),
-                                ObsidianBorder,
-                                CinedorPink.copy(alpha = 0.45f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(20.dp)
-                    )
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Text(
+                    text = "Downloaded",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ),
+                    color = TextPrimary
+                )
+                Text(
+                    text = "${formatBytesDisplay(availableStorageBytes)} available",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // High-Contrast Pill Filter Row (Pure White Active Pill / Dark Charcoal Inactive Pills)
+        item(key = "downloads_filter_pills") {
+            val pills = listOf(
+                "CineDrop",
+                "Offline Ready $completedCount",
+                "In Progress $inProgressCount"
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(pills.indices.toList()) { idx ->
+                    val selected = selectedFilter == idx
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else Color(0xFF1C1F26))
+                            .clickable { selectedFilter = idx }
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                            .testTag("downloads_filter_$idx"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.linearGradient(CinedorGradientColors)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = CinedorIcons.Storage,
-                                    contentDescription = null,
-                                    tint = ObsidianBackground,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Offline Vault",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Used: ${formatBytesDisplay(totalUsedBytes)} • Free: ${formatBytesDisplay(availableStorageBytes)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = CinedorTintedSurface
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = CinedorIcons.CloudDone,
-                                    contentDescription = null,
-                                    tint = CinedorPink,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "$completedCount Ready",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = CinedorPink
-                                )
-                            }
-                        }
-                    }
-
-                    if (activeCount > 0) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = CinedorMagenta,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "$activeCount video${if (activeCount > 1) "s" else ""} currently downloading…",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CinedorMagenta
-                            )
-                        }
+                        Text(
+                            text = pills[idx],
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp
+                            ),
+                            color = if (selected) Color(0xFF0E1014) else Color(0xFFB4BAC6)
+                        )
                     }
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Filter Chips
-        if (downloads.isNotEmpty()) {
-            item(key = "downloads_filter_row") {
-                val filterLabels = listOf(
-                    "All (${downloads.size})",
-                    "Offline Ready ($completedCount)",
-                    "In Progress (${downloads.size - completedCount})"
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filterLabels.indices.toList()) { idx ->
-                        val selected = selectedFilter == idx
-                        FilterChip(
-                            selected = selected,
-                            onClick = { selectedFilter = idx },
-                            label = {
-                                Text(
-                                    text = filterLabels[idx],
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CinedorTintedSurface,
-                                selectedLabelColor = CinedorPink,
-                                containerColor = ObsidianSurface,
-                                labelColor = TextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = ObsidianBorder,
-                                selectedBorderColor = CinedorMagenta.copy(alpha = 0.65f)
-                            )
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-        }
-
         if (filteredList.isEmpty()) {
+            // Exact Clean Minimal Empty State matching Screenshot 3
             item(key = "downloads_empty") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = ObsidianCard,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 24.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
+                    EmptyVaultBoxIllustration(modifier = Modifier.size(118.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (downloads.isEmpty()) {
+                            "Your downloads will show up here"
+                        } else {
+                            "No downloads in this category"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 34.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF23262E))
+                            .clickable(onClick = onExploreClick)
+                            .padding(horizontal = 22.dp, vertical = 12.dp)
+                            .testTag("downloads_explore_cta"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(66.dp)
-                                .clip(CircleShape)
-                                .background(CinedorTintedSurface)
-                                .border(1.5.dp, Brush.linearGradient(CinedorGradientColors), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = CinedorIcons.DownloadForOffline,
-                                contentDescription = null,
-                                tint = CinedorPink,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = if (downloads.isEmpty()) "No Offline Videos Yet" else "No Videos in This Filter",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center
+                            text = "Find more free sources",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp
+                            ),
+                            color = Color(0xFFD8DCE6)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Open any movie, series, or anime and tap the glowing Download button to save it for zero-data offline viewing.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        if (downloads.isEmpty()) {
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Brush.horizontalGradient(CinedorGradientColors))
-                                    .clickable(onClick = onExploreClick)
-                                    .padding(horizontal = 22.dp, vertical = 11.dp)
-                                    .testTag("downloads_explore_cta")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = CinedorIcons.Explore,
-                                        contentDescription = null,
-                                        tint = ObsidianBackground,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Browse Titles",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = ObsidianBackground
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -395,6 +298,93 @@ fun DownloadsScreen(
                     onRetry = { onRetryDownload(item) },
                     onDelete = { onDeleteDownload(item.id) }
                 )
+            }
+        }
+
+        // Live "For You" Recommendation Shelf below (matching Screenshot 3!)
+        if (forYouRecommendations.isNotEmpty()) {
+            item(key = "downloads_for_you_section") {
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = "For You",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ),
+                    color = TextPrimary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val rows = remember(forYouRecommendations) {
+                    forYouRecommendations.take(9).chunked(3)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowItems.forEach { media ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onOpenMedia(media) }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(0.68f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ObsidianCard)
+                                    ) {
+                                        AsyncImage(
+                                            model = media.posterUrl,
+                                            contentDescription = media.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (media.rating.isNotBlank() && media.rating != "0.0") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(Color.Black.copy(alpha = 0.72f))
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = media.rating,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    color = CinedorEmerald
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = media.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -427,6 +417,117 @@ fun DownloadsScreen(
     }
 }
 
+/**
+ * Minimalist dark isometric open box illustration with soft floor shadow & subtle signal arcs
+ * matching reference Screenshot 3.
+ */
+@Composable
+private fun EmptyVaultBoxIllustration(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Soft ambient floor shadow
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF232730).copy(alpha = 0.65f), Color.Transparent),
+                center = Offset(w * 0.50f, h * 0.80f),
+                radius = w * 0.44f
+            ),
+            topLeft = Offset(w * 0.10f, h * 0.68f),
+            size = Size(w * 0.80f, h * 0.24f)
+        )
+
+        // Box back interior (darkest)
+        val backFace = Path().apply {
+            moveTo(w * 0.27f, h * 0.34f)
+            lineTo(w * 0.72f, h * 0.28f)
+            lineTo(w * 0.72f, h * 0.68f)
+            lineTo(w * 0.27f, h * 0.74f)
+            close()
+        }
+        drawPath(backFace, color = Color(0xFF20242C))
+
+        // Box front face (mid slate)
+        val frontFace = Path().apply {
+            moveTo(w * 0.28f, h * 0.44f)
+            lineTo(w * 0.64f, h * 0.48f)
+            lineTo(w * 0.64f, h * 0.79f)
+            lineTo(w * 0.28f, h * 0.74f)
+            close()
+        }
+        drawPath(frontFace, color = Color(0xFF3A404D))
+
+        // Box right side face (slightly darker)
+        val rightFace = Path().apply {
+            moveTo(w * 0.64f, h * 0.48f)
+            lineTo(w * 0.76f, h * 0.38f)
+            lineTo(w * 0.76f, h * 0.68f)
+            lineTo(w * 0.64f, h * 0.79f)
+            close()
+        }
+        drawPath(rightFace, color = Color(0xFF2C313C))
+
+        // Open front flap (angled upward-left)
+        val leftFlap = Path().apply {
+            moveTo(w * 0.28f, h * 0.44f)
+            lineTo(w * 0.15f, h * 0.35f)
+            lineTo(w * 0.50f, h * 0.38f)
+            lineTo(w * 0.64f, h * 0.48f)
+            close()
+        }
+        drawPath(leftFlap, color = Color(0xFF4B5263))
+
+        // Open right flap
+        val rightFlap = Path().apply {
+            moveTo(w * 0.64f, h * 0.48f)
+            lineTo(w * 0.85f, h * 0.44f)
+            lineTo(w * 0.76f, h * 0.38f)
+            close()
+        }
+        drawPath(rightFlap, color = Color(0xFF3E4554))
+
+        // Subtle signal arcs top-right
+        drawArc(
+            color = Color(0xFF4D5566),
+            startAngle = -75f,
+            sweepAngle = 55f,
+            useCenter = false,
+            topLeft = Offset(w * 0.68f, h * 0.16f),
+            size = Size(w * 0.16f, w * 0.16f),
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = Color(0xFF3A404D),
+            startAngle = -75f,
+            sweepAngle = 55f,
+            useCenter = false,
+            topLeft = Offset(w * 0.65f, h * 0.12f),
+            size = Size(w * 0.23f, w * 0.23f),
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // Small decorative floating diamond chips near base
+        val chip1 = Path().apply {
+            moveTo(w * 0.46f, h * 0.84f)
+            lineTo(w * 0.51f, h * 0.87f)
+            lineTo(w * 0.46f, h * 0.90f)
+            lineTo(w * 0.41f, h * 0.87f)
+            close()
+        }
+        drawPath(chip1, color = Color(0xFF444B5A))
+
+        val chip2 = Path().apply {
+            moveTo(w * 0.80f, h * 0.75f)
+            lineTo(w * 0.84f, h * 0.77f)
+            lineTo(w * 0.80f, h * 0.79f)
+            lineTo(w * 0.76f, h * 0.77f)
+            close()
+        }
+        drawPath(chip2, color = Color(0xFF3A404D))
+    }
+}
+
 @Composable
 private fun DownloadItemCard(
     item: DownloadedMediaItem,
@@ -440,28 +541,27 @@ private fun DownloadItemCard(
     val isFailed = item.status == DownloadStatus.FAILED
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = ObsidianCard,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .border(
                 width = 1.dp,
-                color = if (isReady) CinedorMagenta.copy(alpha = 0.28f) else ObsidianBorder,
-                shape = RoundedCornerShape(16.dp)
+                color = if (isReady) CinedorEmerald.copy(alpha = 0.24f) else ObsidianBorder,
+                shape = RoundedCornerShape(14.dp)
             )
             .clickable(enabled = isReady, onClick = onPlayOffline)
             .testTag("download_card_${item.id}")
     ) {
         Row(
-            modifier = Modifier.padding(11.dp),
+            modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Wide 16:10 Poster Preview with Quality Badge + Play/Progress Overlay
             Box(
                 modifier = Modifier
                     .size(width = 112.dp, height = 74.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(ObsidianSurface),
                 contentAlignment = Alignment.Center
             ) {
@@ -477,12 +577,11 @@ private fun DownloadItemCard(
                         .background(Color.Black.copy(alpha = if (isReady) 0.26f else 0.52f))
                 )
 
-                // Quality pill top-left
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(5.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
@@ -492,7 +591,7 @@ private fun DownloadItemCard(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = CinedorPink
+                        color = CinedorEmerald
                     )
                 }
 
@@ -502,20 +601,20 @@ private fun DownloadItemCard(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Brush.linearGradient(CinedorGradientColors)),
+                                .background(CinedorEmerald),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Play offline",
-                                tint = ObsidianBackground,
+                                tint = Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                     isDownloading -> {
                         CircularProgressIndicator(
-                            color = CinedorPink,
+                            color = CinedorEmerald,
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(28.dp)
                         )
@@ -557,7 +656,7 @@ private fun DownloadItemCard(
                     Text(
                         text = item.episodeLabel,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = CinedorMagenta
+                        color = CinedorEmerald
                     )
                     Text("•", color = TextMuted, fontSize = 11.sp)
                     Text(
@@ -580,20 +679,20 @@ private fun DownloadItemCard(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = CinedorPink,
+                                tint = CinedorEmerald,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = "Offline Ready • Tap to Watch",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = CinedorPink
+                                color = CinedorEmerald
                             )
                         }
                     }
                     isDownloading -> {
                         LinearProgressIndicator(
                             progress = { item.progressFraction.coerceAtLeast(0.03f) },
-                            color = CinedorPink,
+                            color = CinedorEmerald,
                             trackColor = ObsidianSurfaceVariant,
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
@@ -636,7 +735,6 @@ private fun DownloadItemCard(
                 }
             }
 
-            // Action Controls (48dp touch targets)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -656,7 +754,7 @@ private fun DownloadItemCard(
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Resume download",
-                                tint = CinedorPink
+                                tint = CinedorEmerald
                             )
                         }
                     }

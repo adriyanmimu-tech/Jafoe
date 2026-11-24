@@ -52,13 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.ui.theme.CinedorGradientColors
-import com.example.ui.theme.CinedorMagenta
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorViolet
-import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.CinedorEmerald
+import com.example.ui.theme.HotBadgeRed
 import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.TextSecondary
 
 enum class CinedorNavDestination(val label: String, val tag: String) {
     HOME("Home", "nav_home"),
@@ -68,25 +64,27 @@ enum class CinedorNavDestination(val label: String, val tag: String) {
     ME("Me", "nav_me")
 }
 
-// 3D Lighting & Shading Palettes — Obsidian Aurora (Ice Specular + Azure + Cyan + Mint)
-private val Active3DHighlight = Color(0xFFD6FFF6)
-private val Active3DAzure = Color(0xFF0EA5E9)
-private val Active3DCyan = Color(0xFF06E5D4)
-private val Active3DMint = Color(0xFF10F29A)
-private val Active3DDeepShadow = Color(0xFF073B47)
+// Hyper-Realistic Studio 3D Material Palettes (Emerald-Crystal Active + Brushed Titanium-Chrome Inactive)
+private val Emerald3DSpecular = Color(0xFFD6FFE9)
+private val Emerald3DBright = Color(0xFF4BFF9E)
+private val Emerald3DCore = Color(0xFF00E676)
+private val Emerald3DJade = Color(0xFF00A854)
+private val Emerald3DShadow = Color(0xFF043D22)
 
-private val Inactive3DHighlight = Color(0xFFBBC7D9)
-private val Inactive3DMid = Color(0xFF728199)
-private val Inactive3DDark = Color(0xFF394457)
-private val Inactive3DDeepShadow = Color(0xFF111621)
+private val Chrome3DSpecular = Color(0xFFF0F4FA)
+private val Chrome3DLight = Color(0xFFC5CEDA)
+private val Chrome3DMid = Color(0xFF7D8799)
+private val Chrome3DDark = Color(0xFF424A59)
+private val Chrome3DShadow = Color(0xFF10131B)
 
-private val DockTopColor = Color(0xFF131924)
-private val DockBottomColor = Color(0xFF080B10)
+private val DockTopColor = Color(0xFF191D26)
+private val DockMidColor = Color(0xFF12151C)
+private val DockBottomColor = Color(0xFF0B0D12)
 
 /**
- * Premium 3D Glossy Obsidian Aurora Bottom Navigation Bar.
- * 5-slot layout matching modern streaming UX:
- * [Home] [Explore (HOT)] [Raised 3D Shorts Orb] [Downloads (live badge)] [Me]
+ * Photorealistic Sculpted 3D Glossy Emerald-Glass Bottom Navigation Bar:
+ * Studio-lit volumetric 3D icons with cast shadows, metallic/crystal bevels, glass lens reflections,
+ * and a raised 3D crystal-domed SHORTS centerpiece orb.
  */
 @Composable
 fun CinedorPremium3DNavBar(
@@ -100,110 +98,110 @@ fun CinedorPremium3DNavBar(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter
     ) {
-        // Solid Beveled Midnight Carbon 3D Dock
+        // Beveled 3D Obsidian-Glass Dock with Top Specular Rim Reflection
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
                     elevation = 24.dp,
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    ambientColor = CinedorMagenta.copy(alpha = 0.24f),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                    ambientColor = CinedorEmerald.copy(alpha = 0.18f),
                     spotColor = Color.Black
                 )
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(DockTopColor, DockBottomColor)
+                        listOf(DockTopColor, DockMidColor, DockBottomColor)
                     )
                 )
                 .border(
-                    width = 1.dp,
+                    width = 0.9.dp,
                     brush = Brush.horizontalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.05f),
-                            CinedorViolet.copy(alpha = 0.36f),
-                            CinedorMagenta.copy(alpha = 0.58f),
-                            CinedorPink.copy(alpha = 0.36f),
-                            Color.White.copy(alpha = 0.05f)
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.18f),
+                            CinedorEmerald.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.08f)
                         )
                     ),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                 )
                 .navigationBarsPadding()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
+                    .height(66.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Premium3DNavSlot(
+                Realistic3DNavSlot(
                     destination = CinedorNavDestination.HOME,
                     selected = currentDestination == CinedorNavDestination.HOME,
                     badgeText = null,
-                    showGemDot = false,
+                    showRubyGem = false,
                     onClick = { onSelectDestination(CinedorNavDestination.HOME) },
                     modifier = Modifier.weight(1f)
                 )
-                Premium3DNavSlot(
+                Realistic3DNavSlot(
                     destination = CinedorNavDestination.EXPLORE,
                     selected = currentDestination == CinedorNavDestination.EXPLORE,
                     badgeText = "HOT",
-                    showGemDot = false,
+                    showRubyGem = false,
                     onClick = { onSelectDestination(CinedorNavDestination.EXPLORE) },
                     modifier = Modifier.weight(1f)
                 )
-                // Center stage reserved for the raised 3D Shorts Orb
-                Spacer(modifier = Modifier.weight(1.18f))
-                Premium3DNavSlot(
+                // Center stage for raised 3D crystal-domed SHORTS orb
+                Spacer(modifier = Modifier.weight(1.16f))
+                Realistic3DNavSlot(
                     destination = CinedorNavDestination.DOWNLOADS,
                     selected = currentDestination == CinedorNavDestination.DOWNLOADS,
                     badgeText = if (activeDownloadCount > 0) activeDownloadCount.toString() else null,
-                    showGemDot = false,
+                    showRubyGem = false,
                     onClick = { onSelectDestination(CinedorNavDestination.DOWNLOADS) },
                     modifier = Modifier.weight(1f)
                 )
-                Premium3DNavSlot(
+                Realistic3DNavSlot(
                     destination = CinedorNavDestination.ME,
                     selected = currentDestination == CinedorNavDestination.ME,
                     badgeText = null,
-                    showGemDot = true,
+                    showRubyGem = true,
                     onClick = { onSelectDestination(CinedorNavDestination.ME) },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // Raised Center 3D Domed-Glass "Shorts" Orb
-        Shorts3DOrb(
+        // Raised Centerpiece: Photorealistic 3D Crystal-Domed "SHORTS" Orb
+        ShortsRealistic3DOrb(
             selected = currentDestination == CinedorNavDestination.REELS,
             thumbUrl = shortsThumbUrl,
             onClick = { onSelectDestination(CinedorNavDestination.REELS) },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp)
+                .padding(bottom = 12.dp)
         )
     }
 }
 
 @Composable
-private fun Premium3DNavSlot(
+private fun Realistic3DNavSlot(
     destination: CinedorNavDestination,
     selected: Boolean,
     badgeText: String?,
-    showGemDot: Boolean,
+    showRubyGem: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.12f else 1.0f,
+        targetValue = if (selected) 1.13f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "nav3d_scale_${destination.name}"
+        label = "r3d_scale_${destination.name}"
     )
     val liftOffset by animateDpAsState(
         targetValue = if (selected) (-2.5).dp else 0.dp,
@@ -211,21 +209,21 @@ private fun Premium3DNavSlot(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "nav3d_lift_${destination.name}"
+        label = "r3d_lift_${destination.name}"
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) CinedorPink else TextSecondary,
-        label = "nav3d_label_${destination.name}"
+        targetValue = if (selected) Color.White else Color(0xFF9AA3B2),
+        label = "r3d_label_${destination.name}"
     )
     val interactionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
-            .height(66.dp)
+            .height(64.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = CinedorMagenta.copy(alpha = 0.25f)),
+                indication = ripple(bounded = true, color = CinedorEmerald.copy(alpha = 0.24f)),
                 onClick = onClick
             )
             .testTag(destination.tag),
@@ -238,14 +236,14 @@ private fun Premium3DNavSlot(
                 .offset(y = liftOffset)
                 .size(width = 48.dp, height = 34.dp)
         ) {
-            // Soft 3D Ambient Aurora Glow behind selected icon
+            // Soft Volumetric Emerald Halo Glow under Active 3D Icon
             if (selected) {
                 Canvas(modifier = Modifier.size(44.dp)) {
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                CinedorMagenta.copy(alpha = 0.42f),
-                                CinedorViolet.copy(alpha = 0.18f),
+                                CinedorEmerald.copy(alpha = 0.42f),
+                                Emerald3DJade.copy(alpha = 0.14f),
                                 Color.Transparent
                             ),
                             center = center,
@@ -255,42 +253,47 @@ private fun Premium3DNavSlot(
                 }
             }
 
-            // Sculpted 3D Vector Canvas Icon
+            // Sculpted Volumetric 3D Canvas Icon
             Canvas(
                 modifier = Modifier
                     .size(30.dp)
                     .scale(iconScale)
             ) {
                 when (destination) {
-                    CinedorNavDestination.HOME -> drawHome3DIcon(selected)
-                    CinedorNavDestination.EXPLORE -> drawExplore3DIcon(selected)
-                    CinedorNavDestination.DOWNLOADS -> drawDownloads3DIcon(selected)
-                    CinedorNavDestination.ME -> drawMe3DIcon(selected)
+                    CinedorNavDestination.HOME -> drawRealisticHome3D(selected)
+                    CinedorNavDestination.EXPLORE -> drawRealisticExplore3D(selected)
+                    CinedorNavDestination.DOWNLOADS -> drawRealisticDownloads3D(selected)
+                    CinedorNavDestination.ME -> drawRealisticMe3D(selected)
                     CinedorNavDestination.REELS -> Unit
                 }
             }
 
-            // Floating Glossy Pill Badge ("HOT" or live Download count)
+            // 3D Glossy Pill Badge ("HOT" ruby gem or emerald download counter)
             if (badgeText != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-3).dp)
-                        .shadow(6.dp, RoundedCornerShape(6.dp), ambientColor = CinedorMagenta, spotColor = CinedorPink)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .shadow(
+                            elevation = 6.dp,
+                            shape = RoundedCornerShape(6.dp),
+                            ambientColor = if (badgeText == "HOT") HotBadgeRed else CinedorEmerald,
+                            spotColor = Color.Black
+                        )
                         .clip(RoundedCornerShape(6.dp))
                         .background(
-                            Brush.linearGradient(
+                            Brush.verticalGradient(
                                 if (badgeText == "HOT") {
-                                    listOf(Color(0xFFFF5B5B), Color(0xFFFF2E63))
+                                    listOf(Color(0xFFFF6B7A), HotBadgeRed, Color(0xFFC81D33))
                                 } else {
-                                    listOf(Active3DAzure, Active3DCyan, Active3DMint)
+                                    listOf(Emerald3DBright, Emerald3DCore, Emerald3DJade)
                                 }
                             )
                         )
                         .border(
-                            width = 0.7.dp,
+                            width = 0.75.dp,
                             brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.72f), Color.Transparent)
+                                listOf(Color.White.copy(alpha = 0.75f), Color.Transparent)
                             ),
                             shape = RoundedCornerShape(6.dp)
                         )
@@ -302,38 +305,38 @@ private fun Premium3DNavSlot(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 7.5.sp,
                             lineHeight = 9.sp,
-                            letterSpacing = 0.3.sp
+                            letterSpacing = 0.25.sp
                         ),
-                        color = if (badgeText == "HOT") Color.White else ObsidianBackground
+                        color = if (badgeText == "HOT") Color.White else Color(0xFF071A10)
                     )
                 }
-            } else if (showGemDot && !selected) {
-                // 3D Glowing Emerald-Cyan Sphere Gem
+            } else if (showRubyGem) {
+                // Realistic 3D Ruby Sphere Notification Gem with Specular Pinpoint
                 Canvas(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = (-6).dp, y = 1.dp)
-                        .size(9.dp)
+                        .offset(x = (-6).dp, y = 0.dp)
+                        .size(10.dp)
                 ) {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(CinedorPink.copy(alpha = 0.55f), Color.Transparent),
+                            colors = listOf(HotBadgeRed.copy(alpha = 0.5f), Color.Transparent),
                             center = center,
                             radius = size.minDimension * 0.65f
                         )
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Active3DHighlight, Active3DMint, Active3DDeepShadow),
-                            center = Offset(size.width * 0.36f, size.height * 0.32f),
+                            colors = listOf(Color(0xFFFF9AA4), HotBadgeRed, Color(0xFF9B1224)),
+                            center = Offset(size.width * 0.34f, size.height * 0.30f),
                             radius = size.minDimension * 0.45f
                         ),
                         radius = size.minDimension * 0.38f
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.90f),
                         radius = size.minDimension * 0.11f,
-                        center = Offset(size.width * 0.36f, size.height * 0.32f)
+                        center = Offset(size.width * 0.35f, size.height * 0.30f)
                     )
                 }
             }
@@ -352,75 +355,91 @@ private fun Premium3DNavSlot(
             maxLines = 1
         )
 
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.5.dp))
 
-        // Luminous 3D Floor Pill Indicator under Active Tab
+        // Luminous 3D Emerald Floor Glow Bar under Active Tab
         Box(
             modifier = Modifier
                 .width(if (selected) 18.dp else 0.dp)
                 .height(2.5.dp)
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(CinedorGradientColors))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Emerald3DJade, Emerald3DBright, Emerald3DJade)
+                    )
+                )
         )
     }
 }
 
 @Composable
-private fun Shorts3DOrb(
+private fun ShortsRealistic3DOrb(
     selected: Boolean,
     thumbUrl: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val orbScale by animateFloatAsState(
-        targetValue = if (selected) 1.07f else 1.0f,
+        targetValue = if (selected) 1.08f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "shorts3d_scale"
+        label = "shorts_r3d_scale"
     )
 
     Box(
         modifier = modifier
-            .size(72.dp)
+            .size(74.dp)
             .scale(orbScale),
         contentAlignment = Alignment.Center
     ) {
-        // Outer 3D Aurora Halo Glow Aura
-        Canvas(modifier = Modifier.size(72.dp)) {
+        // Ambient Studio Aura Halo
+        Canvas(modifier = Modifier.size(74.dp)) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        CinedorMagenta.copy(alpha = if (selected) 0.58f else 0.34f),
-                        CinedorViolet.copy(alpha = if (selected) 0.28f else 0.14f),
-                        Color.Transparent
-                    ),
+                    colors = if (selected) {
+                        listOf(
+                            CinedorEmerald.copy(alpha = 0.55f),
+                            Emerald3DJade.copy(alpha = 0.22f),
+                            Color.Transparent
+                        )
+                    } else {
+                        listOf(
+                            HotBadgeRed.copy(alpha = 0.44f),
+                            Color(0xFF941B29).copy(alpha = 0.16f),
+                            Color.Transparent
+                        )
+                    },
                     center = center,
                     radius = size.minDimension * 0.52f
                 )
             )
         }
 
-        // Physical 3D Beveled Ring + Domed Glass Poster Sphere
+        // Physical 3D Beveled Metallic-Glass Outer Ring + Domed Crystal Sphere
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(65.dp)
                 .shadow(
-                    elevation = if (selected) 16.dp else 10.dp,
+                    elevation = if (selected) 18.dp else 12.dp,
                     shape = CircleShape,
-                    ambientColor = CinedorMagenta,
-                    spotColor = CinedorPink
+                    ambientColor = if (selected) CinedorEmerald else HotBadgeRed,
+                    spotColor = Color.Black
                 )
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Active3DHighlight, Active3DAzure, Active3DCyan, Active3DMint, Active3DDeepShadow),
+                        colors = if (selected) {
+                            listOf(Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade, Emerald3DShadow)
+                        } else {
+                            listOf(Color(0xFFFFB3BC), Color(0xFFFF4D5E), Color(0xFFD92638), Color(0xFF6B0F1A))
+                        },
                         start = Offset(0f, 0f),
-                        end = Offset(180f, 180f)
+                        end = Offset(190f, 190f)
                     )
                 )
-                .padding(if (selected) 2.8.dp else 2.2.dp)
+                .padding(2.6.dp)
                 .clip(CircleShape)
                 .background(ObsidianCard)
                 .clickable(onClick = onClick)
@@ -440,116 +459,120 @@ private fun Shorts3DOrb(
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                listOf(Color(0xFF0D3B49), Color(0xFF0A111A))
+                                listOf(Color(0xFF144230), Color(0xFF0A1016))
                             )
                         )
                 )
             }
 
-            // Cinema Depth Scrim
+            // Cinema Depth Gradient Scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.Black.copy(alpha = 0.12f),
-                                Color.Black.copy(alpha = 0.30f),
-                                Color.Black.copy(alpha = 0.80f)
+                                Color.Black.copy(alpha = 0.08f),
+                                Color.Black.copy(alpha = 0.24f),
+                                Color.Black.copy(alpha = 0.84f)
                             )
                         )
                     )
             )
 
-            // 3D Convex Glass Lens Specular Reflection + Sculpted 3D Play Gem
+            // 3D Convex Crystal Glass Lens Specular Reflection + Sculpted 3D Play Gem
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
 
+                // Curved glass dome specular reflection across top hemisphere
                 drawOval(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.38f),
-                            Color.White.copy(alpha = 0.04f),
+                            Color.White.copy(alpha = 0.44f),
+                            Color.White.copy(alpha = 0.06f),
                             Color.Transparent
                         ),
-                        startY = h * 0.03f,
-                        endY = h * 0.42f
+                        startY = h * 0.02f,
+                        endY = h * 0.40f
                     ),
                     topLeft = Offset(w * 0.14f, h * 0.04f),
-                    size = Size(w * 0.72f, h * 0.36f)
+                    size = Size(w * 0.72f, h * 0.35f)
                 )
 
+                // Inner crystal rim bounce-light
                 drawCircle(
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.55f),
                             Color.Transparent,
-                            CinedorPink.copy(alpha = 0.35f)
+                            (if (selected) Emerald3DBright else Color(0xFFFF7A85)).copy(alpha = 0.42f)
                         )
                     ),
                     radius = (w / 2f) - 1.dp.toPx(),
                     style = Stroke(width = 1.dp.toPx())
                 )
 
-                val gemCenter = Offset(w * 0.5f, h * 0.43f)
+                val gemCenter = Offset(w * 0.50f, h * 0.43f)
                 val gemR = w * 0.23f
 
+                // Cast shadow under 3D play orb
                 drawCircle(
                     color = Color.Black.copy(alpha = 0.55f),
                     radius = gemR,
-                    center = gemCenter + Offset(0f, 2.dp.toPx())
+                    center = gemCenter + Offset(0f, 2.2.dp.toPx())
                 )
+
+                // Sculpted 3D glossy play sphere
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = if (selected) {
-                            listOf(Active3DHighlight, Active3DCyan, Active3DMint, Active3DDeepShadow)
+                            listOf(Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade)
                         } else {
-                            listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0C4A5E).copy(alpha = 0.85f), Color(0xFF0A1924).copy(alpha = 0.92f))
+                            listOf(Color.White.copy(alpha = 0.48f), Color(0xFF282C36).copy(alpha = 0.85f), Color(0xFF0E1016).copy(alpha = 0.92f))
                         },
-                        center = gemCenter + Offset(-gemR * 0.3f, -gemR * 0.32f),
-                        radius = gemR * 1.45f
+                        center = gemCenter + Offset(-gemR * 0.30f, -gemR * 0.34f),
+                        radius = gemR * 1.48f
                     ),
                     radius = gemR,
                     center = gemCenter
                 )
                 drawCircle(
                     brush = Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.15f))
+                        listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.18f))
                     ),
                     radius = gemR,
                     center = gemCenter,
                     style = Stroke(width = 1.1.dp.toPx())
                 )
 
+                // Sculpted 3D white play triangle with drop shadow
                 val triSize = gemR * 0.62f
-                val triPath = Path().apply {
-                    moveTo(gemCenter.x - triSize * 0.38f, gemCenter.y - triSize * 0.66f)
-                    lineTo(gemCenter.x + triSize * 0.78f, gemCenter.y)
-                    lineTo(gemCenter.x - triSize * 0.38f, gemCenter.y + triSize * 0.66f)
-                    close()
-                }
                 val shadowTri = Path().apply {
                     moveTo(gemCenter.x - triSize * 0.38f, gemCenter.y - triSize * 0.66f + 1.2.dp.toPx())
                     lineTo(gemCenter.x + triSize * 0.78f, gemCenter.y + 1.2.dp.toPx())
                     lineTo(gemCenter.x - triSize * 0.38f, gemCenter.y + triSize * 0.66f + 1.2.dp.toPx())
                     close()
                 }
-                drawPath(shadowTri, color = Color.Black.copy(alpha = 0.4f))
+                val triPath = Path().apply {
+                    moveTo(gemCenter.x - triSize * 0.38f, gemCenter.y - triSize * 0.66f)
+                    lineTo(gemCenter.x + triSize * 0.78f, gemCenter.y)
+                    lineTo(gemCenter.x - triSize * 0.38f, gemCenter.y + triSize * 0.66f)
+                    close()
+                }
+                drawPath(shadowTri, color = Color.Black.copy(alpha = 0.45f))
                 drawPath(
                     path = triPath,
-                    brush = Brush.linearGradient(
-                        listOf(Color.White, Active3DHighlight)
-                    )
+                    brush = Brush.linearGradient(listOf(Color.White, Emerald3DSpecular))
                 )
             }
 
             Text(
-                text = "Shorts",
+                text = "SHORTS",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 0.2.sp
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.45.sp
                 ),
                 color = Color.White,
                 modifier = Modifier
@@ -561,51 +584,50 @@ private fun Shorts3DOrb(
 }
 
 /**
- * 1) 3D Sculpted Cinema Home Icon
+ * 1) Photorealistic 3D Sculpted Cinema Home Icon
  */
-private fun DrawScope.drawHome3DIcon(selected: Boolean) {
+private fun DrawScope.drawRealisticHome3D(selected: Boolean) {
     val w = size.width
     val h = size.height
-    val depth = w * 0.055f
+    val depth = w * 0.058f
+    val shadowColor = if (selected) Emerald3DShadow else Chrome3DShadow
 
     val bodyGradient = if (selected) {
         Brush.linearGradient(
-            colors = listOf(Active3DAzure, Active3DCyan, Active3DMint),
-            start = Offset(w * 0.15f, h * 0.15f),
+            colors = listOf(Emerald3DBright, Emerald3DCore, Emerald3DJade),
+            start = Offset(w * 0.14f, h * 0.18f),
             end = Offset(w * 0.88f, h * 0.92f)
         )
     } else {
         Brush.linearGradient(
-            colors = listOf(Inactive3DHighlight, Inactive3DMid, Inactive3DDark),
-            start = Offset(w * 0.15f, h * 0.15f),
+            colors = listOf(Chrome3DLight, Chrome3DMid, Chrome3DDark),
+            start = Offset(w * 0.14f, h * 0.18f),
             end = Offset(w * 0.88f, h * 0.92f)
         )
     }
 
     val roofGradient = if (selected) {
         Brush.linearGradient(
-            colors = listOf(Active3DHighlight, Active3DAzure, Active3DCyan, Active3DMint),
-            start = Offset(w * 0.1f, h * 0.08f),
+            colors = listOf(Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade),
+            start = Offset(w * 0.08f, h * 0.08f),
             end = Offset(w * 0.92f, h * 0.56f)
         )
     } else {
         Brush.linearGradient(
-            colors = listOf(Color(0xFFD8E3F0), Inactive3DHighlight, Inactive3DMid, Inactive3DDark),
-            start = Offset(w * 0.1f, h * 0.08f),
+            colors = listOf(Chrome3DSpecular, Chrome3DLight, Chrome3DMid, Chrome3DDark),
+            start = Offset(w * 0.08f, h * 0.08f),
             end = Offset(w * 0.92f, h * 0.56f)
         )
     }
 
-    val shadowColor = if (selected) Active3DDeepShadow else Inactive3DDeepShadow
-
-    fun houseBodyPath(dx: Float, dy: Float) = Path().apply {
-        val left = w * 0.20f + dx
-        val right = w * 0.80f + dx
+    fun bodyPath(dx: Float, dy: Float) = Path().apply {
+        val left = w * 0.19f + dx
+        val right = w * 0.81f + dx
         val top = h * 0.42f + dy
-        val bottom = h * 0.87f + dy
-        val r = w * 0.11f
+        val bottom = h * 0.88f + dy
+        val r = w * 0.12f
         moveTo(left, top)
-        lineTo(w * 0.50f + dx, h * 0.20f + dy)
+        lineTo(w * 0.50f + dx, h * 0.19f + dy)
         lineTo(right, top)
         lineTo(right, bottom - r)
         quadraticTo(right, bottom, right - r, bottom)
@@ -614,20 +636,23 @@ private fun DrawScope.drawHome3DIcon(selected: Boolean) {
         close()
     }
 
-    drawPath(houseBodyPath(depth, depth * 1.15f), color = shadowColor)
-    drawPath(houseBodyPath(0f, 0f), brush = bodyGradient)
+    // Cast ambient shadow + 3D extrusion
+    drawPath(bodyPath(depth * 0.9f, depth * 1.25f), color = shadowColor)
+    drawPath(bodyPath(0f, 0f), brush = bodyGradient)
 
+    // Under-eave cast shadow
     val eaveShadow = Path().apply {
-        moveTo(w * 0.20f, h * 0.46f)
+        moveTo(w * 0.19f, h * 0.46f)
         lineTo(w * 0.50f, h * 0.24f)
-        lineTo(w * 0.80f, h * 0.46f)
-        lineTo(w * 0.80f, h * 0.53f)
+        lineTo(w * 0.81f, h * 0.46f)
+        lineTo(w * 0.81f, h * 0.54f)
         lineTo(w * 0.50f, h * 0.31f)
-        lineTo(w * 0.20f, h * 0.53f)
+        lineTo(w * 0.19f, h * 0.54f)
         close()
     }
-    drawPath(eaveShadow, color = Color.Black.copy(alpha = 0.26f))
+    drawPath(eaveShadow, color = Color.Black.copy(alpha = 0.28f))
 
+    // 3D Sculpted Roof Ridge + Gloss Specular Edge
     fun roofPath(dx: Float, dy: Float) = Path().apply {
         moveTo(w * 0.10f + dx, h * 0.47f + dy)
         lineTo(w * 0.46f + dx, h * 0.14f + dy)
@@ -635,8 +660,8 @@ private fun DrawScope.drawHome3DIcon(selected: Boolean) {
         lineTo(w * 0.90f + dx, h * 0.47f + dy)
     }
     drawPath(
-        path = roofPath(depth * 0.6f, depth * 0.9f),
-        color = shadowColor.copy(alpha = 0.85f),
+        path = roofPath(depth * 0.65f, depth * 0.95f),
+        color = shadowColor.copy(alpha = 0.88f),
         style = Stroke(width = w * 0.145f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
     drawPath(
@@ -645,24 +670,26 @@ private fun DrawScope.drawHome3DIcon(selected: Boolean) {
         style = Stroke(width = w * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
+    // Top-left specular glass reflection line along roof
     val roofGloss = Path().apply {
-        moveTo(w * 0.14f, h * 0.43f)
+        moveTo(w * 0.14f, h * 0.42f)
         lineTo(w * 0.48f, h * 0.13f)
     }
     drawPath(
         path = roofGloss,
         brush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = if (selected) 0.78f else 0.52f), Color.Transparent)
+            listOf(Color.White.copy(alpha = if (selected) 0.88f else 0.62f), Color.Transparent)
         ),
         style = Stroke(width = w * 0.042f, cap = StrokeCap.Round)
     )
 
+    // Recessed Luminous Arch Doorway
     val doorW = w * 0.22f
-    val doorH = h * 0.29f
+    val doorH = h * 0.30f
     val doorLeft = (w - doorW) / 2f
     val doorTop = h * 0.58f
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.30f),
+        color = Color.Black.copy(alpha = 0.34f),
         topLeft = Offset(doorLeft + w * 0.015f, doorTop + h * 0.02f),
         size = Size(doorW, doorH),
         cornerRadius = CornerRadius(doorW * 0.48f, doorW * 0.48f)
@@ -670,91 +697,95 @@ private fun DrawScope.drawHome3DIcon(selected: Boolean) {
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color.White.copy(alpha = 0.96f), Active3DHighlight.copy(alpha = 0.82f))
+                listOf(Color.White, Emerald3DSpecular)
             } else {
-                listOf(Color(0xFF1F2735), Color(0xFF121721))
+                listOf(Color(0xFF202532), Color(0xFF11151E))
             }
         ),
         topLeft = Offset(doorLeft, doorTop),
         size = Size(doorW, doorH),
         cornerRadius = CornerRadius(doorW * 0.48f, doorW * 0.48f)
     )
+    // Left wall specular highlight
     drawLine(
-        color = Color.White.copy(alpha = if (selected) 0.38f else 0.22f),
-        start = Offset(w * 0.23f, h * 0.53f),
+        color = Color.White.copy(alpha = if (selected) 0.46f else 0.26f),
+        start = Offset(w * 0.23f, h * 0.52f),
         end = Offset(w * 0.23f, h * 0.78f),
-        strokeWidth = w * 0.032f,
+        strokeWidth = w * 0.034f,
         cap = StrokeCap.Round
     )
 }
 
 /**
- * 2) 3D Glossy Compass Orb Icon (Explore)
+ * 2) Photorealistic 3D Luxury Compass Jewel Icon (Explore)
  */
-private fun DrawScope.drawExplore3DIcon(selected: Boolean) {
+private fun DrawScope.drawRealisticExplore3D(selected: Boolean) {
     val w = size.width
     val h = size.height
     val c = Offset(w * 0.49f, h * 0.50f)
-    val outerR = w * 0.41f
-    val innerR = w * 0.295f
-    val depth = w * 0.055f
+    val outerR = w * 0.42f
+    val innerR = w * 0.30f
+    val depth = w * 0.056f
 
     val rimGradient = if (selected) {
         Brush.linearGradient(
-            colors = listOf(Active3DHighlight, Active3DAzure, Active3DCyan, Active3DMint, Active3DDeepShadow),
+            colors = listOf(Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade, Emerald3DShadow),
             start = Offset(w * 0.08f, h * 0.08f),
             end = Offset(w * 0.92f, h * 0.94f)
         )
     } else {
         Brush.linearGradient(
-            colors = listOf(Color(0xFFD5DFEE), Inactive3DHighlight, Inactive3DMid, Inactive3DDark),
+            colors = listOf(Chrome3DSpecular, Chrome3DLight, Chrome3DMid, Chrome3DDark),
             start = Offset(w * 0.08f, h * 0.08f),
             end = Offset(w * 0.92f, h * 0.94f)
         )
     }
 
     drawCircle(
-        color = if (selected) Active3DDeepShadow else Inactive3DDeepShadow,
+        color = if (selected) Emerald3DShadow else Chrome3DShadow,
         radius = outerR,
         center = c + Offset(depth * 0.85f, depth * 1.15f)
     )
     drawCircle(brush = rimGradient, radius = outerR, center = c)
 
+    // Recessed glossy sapphire-obsidian watch dial
     drawCircle(
         brush = Brush.radialGradient(
             colors = if (selected) {
-                listOf(Color(0xFF0D2F3D), Color(0xFF081B25), Color(0xFF040D12))
+                listOf(Color(0xFF0A3321), Color(0xFF061E14), Color(0xFF030E09))
             } else {
-                listOf(Color(0xFF212938), Color(0xFF141923), Color(0xFF0C0F17))
+                listOf(Color(0xFF232938), Color(0xFF141822), Color(0xFF0B0E15))
             },
-            center = c + Offset(innerR * 0.22f, innerR * 0.24f),
-            radius = innerR * 1.3f
+            center = c + Offset(innerR * 0.20f, innerR * 0.22f),
+            radius = innerR * 1.32f
         ),
         radius = innerR,
         center = c
     )
 
-    val tickColor = if (selected) Active3DHighlight.copy(alpha = 0.65f) else Inactive3DHighlight.copy(alpha = 0.45f)
+    // 4 Cardinal micro-jewel ticks
+    val tickColor = if (selected) Emerald3DSpecular.copy(alpha = 0.78f) else Chrome3DLight.copy(alpha = 0.52f)
     val tickDist = innerR * 0.78f
-    val tickR = w * 0.022f
+    val tickR = w * 0.024f
     drawCircle(tickColor, tickR, c + Offset(0f, -tickDist))
     drawCircle(tickColor, tickR, c + Offset(0f, tickDist))
     drawCircle(tickColor, tickR, c + Offset(-tickDist, 0f))
     drawCircle(tickColor, tickR, c + Offset(tickDist, 0f))
 
-    val tipNE = c + Offset(innerR * 0.62f, -innerR * 0.62f)
-    val tipSW = c + Offset(-innerR * 0.62f, innerR * 0.62f)
+    // Faceted 3D Diamond Compass Needle
+    val tipNE = c + Offset(innerR * 0.64f, -innerR * 0.64f)
+    val tipSW = c + Offset(-innerR * 0.64f, innerR * 0.64f)
     val sideNW = c + Offset(-innerR * 0.22f, -innerR * 0.22f)
     val sideSE = c + Offset(innerR * 0.22f, innerR * 0.22f)
 
     val needleShadow = Path().apply {
-        moveTo(tipNE.x + 1.dp.toPx(), tipNE.y + 1.4.dp.toPx())
-        lineTo(sideSE.x + 1.dp.toPx(), sideSE.y + 1.4.dp.toPx())
-        lineTo(tipSW.x + 1.dp.toPx(), tipSW.y + 1.4.dp.toPx())
-        lineTo(sideNW.x + 1.dp.toPx(), sideNW.y + 1.4.dp.toPx())
+        moveTo(tipNE.x + 1.dp.toPx(), tipNE.y + 1.5.dp.toPx())
+        lineTo(sideSE.x + 1.dp.toPx(), sideSE.y + 1.5.dp.toPx())
+        lineTo(tipSW.x + 1.dp.toPx(), tipSW.y + 1.5.dp.toPx())
+        lineTo(sideNW.x + 1.dp.toPx(), sideNW.y + 1.5.dp.toPx())
         close()
     }
-    drawPath(needleShadow, color = Color.Black.copy(alpha = 0.55f))
+    drawPath(needleShadow, color = Color.Black.copy(alpha = 0.58f))
 
     val northBlade = Path().apply {
         moveTo(tipNE.x, tipNE.y)
@@ -765,7 +796,7 @@ private fun DrawScope.drawExplore3DIcon(selected: Boolean) {
     drawPath(
         northBlade,
         brush = Brush.linearGradient(
-            colors = if (selected) listOf(Color.White, Active3DMint) else listOf(Color(0xFFE2E8F0), Inactive3DHighlight),
+            colors = if (selected) listOf(Color.White, Emerald3DBright) else listOf(Chrome3DSpecular, Chrome3DLight),
             start = tipNE,
             end = c
         )
@@ -780,62 +811,63 @@ private fun DrawScope.drawExplore3DIcon(selected: Boolean) {
     drawPath(
         southBlade,
         brush = Brush.linearGradient(
-            colors = if (selected) listOf(Active3DAzure, Active3DDeepShadow) else listOf(Inactive3DMid, Inactive3DDark),
+            colors = if (selected) listOf(Emerald3DJade, Emerald3DShadow) else listOf(Chrome3DMid, Chrome3DDark),
             start = c,
             end = tipSW
         )
     )
 
-    drawCircle(color = Color.White, radius = w * 0.055f, center = c)
+    // Center crystal pivot pin
+    drawCircle(color = Color.White, radius = w * 0.056f, center = c)
 
+    // Curved specular bezel arc highlight
     drawArc(
         brush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = if (selected) 0.82f else 0.55f), Color.Transparent)
+            listOf(Color.White.copy(alpha = if (selected) 0.90f else 0.62f), Color.Transparent)
         ),
         startAngle = 200f,
         sweepAngle = 82f,
         useCenter = false,
         topLeft = Offset(c.x - outerR + w * 0.03f, c.y - outerR + w * 0.03f),
         size = Size((outerR - w * 0.03f) * 2f, (outerR - w * 0.03f) * 2f),
-        style = Stroke(width = w * 0.042f, cap = StrokeCap.Round)
+        style = Stroke(width = w * 0.044f, cap = StrokeCap.Round)
     )
 }
 
 /**
- * 3) 3D Sculpted Offline Downloads Icon
- * Rounded beveled glass container + extruded luminous downward arrow + glowing base shelf.
+ * 3) Photorealistic 3D Glossy Emerald-Cushion Downloads Tile
  */
-private fun DrawScope.drawDownloads3DIcon(selected: Boolean) {
+private fun DrawScope.drawRealisticDownloads3D(selected: Boolean) {
     val w = size.width
     val h = size.height
-    val depth = w * 0.052f
-    val shadowColor = if (selected) Active3DDeepShadow else Inactive3DDeepShadow
+    val depth = w * 0.055f
+    val shadowColor = if (selected) Emerald3DShadow else Chrome3DShadow
 
-    val frameTop = h * 0.14f
-    val frameLeft = w * 0.14f
-    val frameW = w * 0.72f
-    val frameH = h * 0.72f
-    val corner = CornerRadius(w * 0.22f, w * 0.22f)
+    val frameTop = h * 0.13f
+    val frameLeft = w * 0.13f
+    val frameW = w * 0.74f
+    val frameH = h * 0.74f
+    val corner = CornerRadius(w * 0.24f, w * 0.24f)
 
-    // Extruded 3D Shadow Base
+    // Extruded 3D Drop Shadow
     drawRoundRect(
         color = shadowColor,
-        topLeft = Offset(frameLeft + depth * 0.85f, frameTop + depth * 1.1f),
+        topLeft = Offset(frameLeft + depth * 0.85f, frameTop + depth * 1.15f),
         size = Size(frameW, frameH),
         cornerRadius = corner
     )
 
-    // Beveled 3D Outer Tile
+    // Thick Volumetric 3D Cushion Bevel
     drawRoundRect(
         brush = if (selected) {
             Brush.linearGradient(
-                colors = listOf(Active3DHighlight, Active3DAzure, Active3DCyan, Active3DMint),
+                colors = listOf(Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade),
                 start = Offset(frameLeft, frameTop),
                 end = Offset(frameLeft + frameW, frameTop + frameH)
             )
         } else {
             Brush.linearGradient(
-                colors = listOf(Color(0xFFD5DFEE), Inactive3DHighlight, Inactive3DMid, Inactive3DDark),
+                colors = listOf(Chrome3DSpecular, Chrome3DLight, Chrome3DMid, Chrome3DDark),
                 start = Offset(frameLeft, frameTop),
                 end = Offset(frameLeft + frameW, frameTop + frameH)
             )
@@ -845,29 +877,35 @@ private fun DrawScope.drawDownloads3DIcon(selected: Boolean) {
         cornerRadius = corner
     )
 
-    // Recessed Dark Inner Basin
+    // Recessed Dark Glossy Inner Well (shows vibrant emerald crystal core when active!)
     val inset = w * 0.095f
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = if (selected) {
-                listOf(Color(0xFF0A242E), Color(0xFF06151C))
+                listOf(Color(0xFF0B3522), Color(0xFF061E13))
             } else {
-                listOf(Color(0xFF1F2735), Color(0xFF111621))
+                listOf(Color(0xFF1F2430), Color(0xFF11151E))
             }
         ),
         topLeft = Offset(frameLeft + inset, frameTop + inset),
         size = Size(frameW - inset * 2f, frameH - inset * 2f),
-        cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
+        cornerRadius = CornerRadius(w * 0.15f, w * 0.15f)
     )
 
-    // Sculpted Downward Arrow
+    // Embossed 3D Downward Arrow with subtle drop shadow
     val cx = w * 0.50f
-    val arrowTop = h * 0.30f
+    val arrowTop = h * 0.29f
     val arrowTip = h * 0.62f
-    val wingW = w * 0.16f
-    val arrowColor = if (selected) Active3DMint else Color(0xFFDCE4F2)
+    val wingW = w * 0.165f
+    val arrowColor = if (selected) Emerald3DBright else Color(0xFFE2E8F2)
 
-    // Arrow stem + chevron
+    drawLine(
+        color = Color.Black.copy(alpha = 0.45f),
+        start = Offset(cx, arrowTop + 1.2.dp.toPx()),
+        end = Offset(cx, arrowTip - w * 0.03f + 1.2.dp.toPx()),
+        strokeWidth = w * 0.095f,
+        cap = StrokeCap.Round
+    )
     drawLine(
         color = arrowColor,
         start = Offset(cx, arrowTop),
@@ -886,35 +924,35 @@ private fun DrawScope.drawDownloads3DIcon(selected: Boolean) {
         style = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // Bottom glowing dock shelf bar inside frame
+    // Glowing bottom tray bar
     drawLine(
-        color = if (selected) Color.White.copy(alpha = 0.92f) else Inactive3DHighlight,
+        color = if (selected) Color.White else Chrome3DLight,
         start = Offset(w * 0.34f, h * 0.72f),
         end = Offset(w * 0.66f, h * 0.72f),
         strokeWidth = w * 0.068f,
         cap = StrokeCap.Round
     )
 
-    // Top-left glass specular edge sheen
+    // Top glass bevel specular sheen
     drawLine(
         brush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = if (selected) 0.82f else 0.50f), Color.Transparent)
+            listOf(Color.White.copy(alpha = if (selected) 0.90f else 0.58f), Color.Transparent)
         ),
-        start = Offset(w * 0.26f, h * 0.175f),
-        end = Offset(w * 0.64f, h * 0.175f),
-        strokeWidth = w * 0.036f,
+        start = Offset(w * 0.25f, h * 0.168f),
+        end = Offset(w * 0.66f, h * 0.168f),
+        strokeWidth = w * 0.038f,
         cap = StrokeCap.Round
     )
 }
 
 /**
- * 4) 3D Shaded Glass Avatar Bust Icon (Me)
+ * 4) Photorealistic 3D Crystal-Sphere Avatar Bust Icon (Me)
  */
-private fun DrawScope.drawMe3DIcon(selected: Boolean) {
+private fun DrawScope.drawRealisticMe3D(selected: Boolean) {
     val w = size.width
     val h = size.height
-    val depth = w * 0.052f
-    val shadowColor = if (selected) Active3DDeepShadow else Inactive3DDeepShadow
+    val depth = w * 0.055f
+    val shadowColor = if (selected) Emerald3DShadow else Chrome3DShadow
 
     fun shouldersPath(dx: Float, dy: Float) = Path().apply {
         val left = w * 0.14f + dx
@@ -931,64 +969,52 @@ private fun DrawScope.drawMe3DIcon(selected: Boolean) {
         close()
     }
 
-    drawPath(shouldersPath(depth * 0.9f, depth * 1.1f), color = shadowColor)
-
+    drawPath(shouldersPath(depth * 0.9f, depth * 1.15f), color = shadowColor)
     drawPath(
         path = shouldersPath(0f, 0f),
         brush = if (selected) {
             Brush.linearGradient(
-                colors = listOf(Active3DAzure, Active3DCyan, Active3DMint),
+                colors = listOf(Emerald3DBright, Emerald3DCore, Emerald3DJade),
                 start = Offset(w * 0.14f, h * 0.54f),
                 end = Offset(w * 0.88f, h * 0.92f)
             )
         } else {
             Brush.linearGradient(
-                colors = listOf(Color(0xFFCCD6E6), Inactive3DMid, Inactive3DDark),
+                colors = listOf(Chrome3DLight, Chrome3DMid, Chrome3DDark),
                 start = Offset(w * 0.14f, h * 0.54f),
                 end = Offset(w * 0.88f, h * 0.92f)
             )
         }
     )
 
+    // Curved specular gloss along left shoulder
     val shoulderGloss = Path().apply {
         moveTo(w * 0.21f, h * 0.73f)
-        quadraticTo(w * 0.24f, h * 0.60f, w * 0.44f, h * 0.58f)
+        quadraticTo(w * 0.24f, h * 0.60f, w * 0.45f, h * 0.58f)
     }
     drawPath(
         path = shoulderGloss,
         brush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = if (selected) 0.72f else 0.45f), Color.Transparent)
+            listOf(Color.White.copy(alpha = if (selected) 0.82f else 0.54f), Color.Transparent)
         ),
-        style = Stroke(width = w * 0.042f, cap = StrokeCap.Round)
+        style = Stroke(width = w * 0.044f, cap = StrokeCap.Round)
     )
 
+    // Volumetric 3D Shaded Sphere Head with Studio Key-Light
     val headCenter = Offset(w * 0.50f, h * 0.30f)
     val headR = w * 0.215f
 
     drawCircle(
-        color = shadowColor.copy(alpha = 0.85f),
+        color = shadowColor.copy(alpha = 0.88f),
         radius = headR,
-        center = headCenter + Offset(depth * 0.75f, depth * 1.15f)
+        center = headCenter + Offset(depth * 0.75f, depth * 1.18f)
     )
-
     drawCircle(
         brush = Brush.radialGradient(
             colors = if (selected) {
-                listOf(
-                    Color.White,
-                    Active3DHighlight,
-                    Active3DCyan,
-                    Active3DAzure,
-                    Active3DDeepShadow
-                )
+                listOf(Color.White, Emerald3DSpecular, Emerald3DBright, Emerald3DCore, Emerald3DJade)
             } else {
-                listOf(
-                    Color(0xFFEDF2FA),
-                    Inactive3DHighlight,
-                    Inactive3DMid,
-                    Inactive3DDark,
-                    Inactive3DDeepShadow
-                )
+                listOf(Chrome3DSpecular, Chrome3DLight, Chrome3DMid, Chrome3DDark, Chrome3DShadow)
             },
             center = headCenter + Offset(-headR * 0.34f, -headR * 0.34f),
             radius = headR * 1.55f
@@ -996,9 +1022,8 @@ private fun DrawScope.drawMe3DIcon(selected: Boolean) {
         radius = headR,
         center = headCenter
     )
-
     drawOval(
-        color = Color.White.copy(alpha = if (selected) 0.82f else 0.55f),
+        color = Color.White.copy(alpha = if (selected) 0.88f else 0.62f),
         topLeft = Offset(headCenter.x - headR * 0.56f, headCenter.y - headR * 0.58f),
         size = Size(headR * 0.46f, headR * 0.28f)
     )

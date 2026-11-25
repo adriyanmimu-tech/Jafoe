@@ -107,10 +107,11 @@ internal fun formatSleepTimer(remainingSeconds: Int): String {
 }
 
 /**
- * Cinema-grade glassmorphic vertical meter pill shown during swipe-to-adjust Brightness or Volume.
+ * Sleek top-center glassmorphic horizontal pill shown during swipe-to-adjust Brightness or Sound,
+ * working cleanly in both Portrait inline player and Fullscreen Landscape.
  */
 @Composable
-internal fun SmartVerticalMeterHud(
+internal fun SmartTopPillMeterHud(
     visible: Boolean,
     type: GestureHudType,
     level: Float,
@@ -125,92 +126,78 @@ internal fun SmartVerticalMeterHud(
     )
     val isBrightness = type == GestureHudType.BRIGHTNESS
     val accentColor = if (isBrightness) CinemaGold else CinedorEmerald
-    val accentGradient = if (isBrightness) {
-        listOf(Color(0xFFF59E0B), CinemaGold, Color(0xFFFDE68A))
-    } else {
-        CinedorGradientColors
-    }
     val icon = if (isBrightness) brightnessIconFor(clamped) else volumeIconFor(clamped)
     val percentText = "${(clamped * 100f).roundToInt()}%"
-    val titleText = if (isBrightness) "Bright" else if (clamped <= 0.01f) "Muted" else "Sound"
+    val contentDesc = if (isBrightness) "Brightness $percentText" else "Sound $percentText"
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.92f, animationSpec = tween(140)),
-        exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.94f, animationSpec = tween(200)),
+        enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.94f, animationSpec = tween(120)),
+        exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.95f, animationSpec = tween(180)),
         modifier = modifier
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xD90B0E14))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xD90E1117))
                 .border(
                     width = 1.dp,
-                    color = accentColor.copy(alpha = 0.36f),
-                    shape = RoundedCornerShape(22.dp)
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(14.dp)
                 )
                 .padding(
-                    horizontal = if (isFullscreen) 14.dp else 11.dp,
-                    vertical = if (isFullscreen) 14.dp else 10.dp
+                    horizontal = if (isFullscreen) 18.dp else 15.dp,
+                    vertical = if (isFullscreen) 12.dp else 10.dp
                 )
                 .testTag(if (isBrightness) "player_brightness_hud" else "player_volume_hud"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = titleText,
-                tint = accentColor,
-                modifier = Modifier.size(if (isFullscreen) 22.dp else 19.dp)
+                contentDescription = contentDesc,
+                tint = Color.White,
+                modifier = Modifier.size(if (isFullscreen) 23.dp else 21.dp)
             )
 
-            // Crisp vertical gauge with rounded glow track
+            // Crisp horizontal rounded bar matching reference pill HUD
             Canvas(
                 modifier = Modifier
-                    .width(if (isFullscreen) 7.dp else 6.dp)
-                    .height(if (isFullscreen) 118.dp else 78.dp)
+                    .width(if (isFullscreen) 172.dp else 132.dp)
+                    .height(if (isFullscreen) 9.dp else 8.dp)
             ) {
-                val radius = CornerRadius(size.width / 2f, size.width / 2f)
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.16f),
+                    color = Color.White.copy(alpha = 0.22f),
                     topLeft = Offset.Zero,
                     size = size,
                     cornerRadius = radius
                 )
-                val fillHeight = (size.height * animatedLevel).coerceIn(0f, size.height)
-                if (fillHeight > 0.5f) {
+                val fillWidth = (size.width * animatedLevel).coerceIn(0f, size.width)
+                if (fillWidth > 0.5f) {
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = accentGradient.reversed(),
-                            startY = size.height - fillHeight,
-                            endY = size.height
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.White, Color.White, accentColor.copy(alpha = 0.92f)),
+                            startX = 0f,
+                            endX = fillWidth.coerceAtLeast(1f)
                         ),
-                        topLeft = Offset(0f, size.height - fillHeight),
-                        size = Size(size.width, fillHeight),
+                        topLeft = Offset.Zero,
+                        size = Size(fillWidth, size.height),
                         cornerRadius = radius
                     )
                 }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = percentText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (isFullscreen) 12.sp else 11.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = Color.White
-                )
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = TextSecondary
-                )
-            }
+            Text(
+                text = percentText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isFullscreen) 12.sp else 11.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.width(34.dp)
+            )
         }
     }
 }

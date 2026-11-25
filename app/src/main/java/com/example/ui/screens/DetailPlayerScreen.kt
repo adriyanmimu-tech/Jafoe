@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,8 +33,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -158,7 +162,7 @@ fun DetailPlayerScreen(
     var resourceInfoDialogVisible by remember { mutableStateOf(false) }
     var sportsChannelDropdownExpanded by remember { mutableStateOf(false) }
     var qualityDropdownExpanded by remember { mutableStateOf(false) }
-    var seasonDropdownExpanded by remember { mutableStateOf(false) }
+    var seasonSheetVisible by remember { mutableStateOf(false) }
     var downloadSheetVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
 
@@ -453,7 +457,7 @@ fun DetailPlayerScreen(
                             if (displayItem.year.isNotBlank()) add(displayItem.year)
                             if (displayItem.country.isNotBlank()) add(displayItem.country)
                             displayItem.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            val seasonCount = detail?.seasons?.size ?: 0
+                            val seasonCount = maxOf(detail?.seasons?.size ?: 0, detail?.seasonCount ?: 0)
                             if (seasonCount > 0) {
                                 add("$seasonCount season${if (seasonCount > 1) "s" else ""}")
                             } else if (detail?.durationText?.isNotBlank() == true) {
@@ -728,6 +732,9 @@ fun DetailPlayerScreen(
                     val activeDub = availableDubs.firstOrNull { it.isCurrent } ?: availableDubs.first()
 
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -781,7 +788,7 @@ fun DetailPlayerScreen(
                                 }
                             }
                         } else {
-                            // Language / Original Audio Selector ("Original Audio ⌄" / "Hindi dub ⌄")
+                            // 1. Language / Original Audio Selector ("Original Audio ⌄" / "Hindi dub ⌄")
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color(0xFF13161C),
@@ -812,7 +819,50 @@ fun DetailPlayerScreen(
                                 }
                             }
 
-                            // Original Resource Quality / Stream Selector
+                            // 2. Season Selector ("Season 01 ⌄") — always shown right beside Audio for series/anime/dramas
+                            if (seasons.isNotEmpty() && currentSeason != null) {
+                                val formattedSeasonLabel = remember(currentSeason) {
+                                    val raw = currentSeason.title.trim()
+                                    val digits = Regex("^Season\\s+(\\d+)$", RegexOption.IGNORE_CASE)
+                                        .find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                    if (digits != null) {
+                                        "Season ${digits.toString().padStart(2, '0')}"
+                                    } else {
+                                        raw.ifBlank { "Season ${currentSeason.seasonNumber.toString().padStart(2, '0')}" }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF13161C),
+                                    modifier = Modifier
+                                        .border(1.dp, Color(0xFF2E3340), RoundedCornerShape(8.dp))
+                                        .clickable { seasonSheetVisible = true }
+                                        .testTag("detail_season_selector_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = formattedSeasonLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = TextPrimary
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Select season",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 3. Original Resource Quality / Stream Selector
                             if (state.streams.size > 1 && !isPlayingOfflineNow) {
                                 Box {
                                     Surface(
@@ -873,51 +923,6 @@ fun DetailPlayerScreen(
                                                 }
                                             )
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (seasons.size > 1 && currentSeason != null) {
-                            Box {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ObsidianSurface,
-                                    modifier = Modifier
-                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                                        .clickable { seasonDropdownExpanded = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = currentSeason.title,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                            color = TextPrimary
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Select season",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = seasonDropdownExpanded,
-                                    onDismissRequest = { seasonDropdownExpanded = false }
-                                ) {
-                                    seasons.forEach { se ->
-                                        DropdownMenuItem(
-                                            text = { Text(se.title) },
-                                            onClick = {
-                                                seasonDropdownExpanded = false
-                                                val firstEp = se.episodes.firstOrNull()?.episode ?: 1
-                                                onSelectEpisode(se.seasonNumber, firstEp)
-                                            }
-                                        )
                                     }
                                 }
                             }
@@ -1584,6 +1589,145 @@ fun DetailPlayerScreen(
                                 ),
                                 color = if (isSelected) Color(0xFF00E676) else Color(0xFFB4BAC8)
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // "Select season" Modal Sheet
+    if (seasonSheetVisible) {
+        val detailForSeasons: MediaDetail? = (state.detailState as? UiState.Success)?.data
+        val sheetSeasons = detailForSeasons?.seasons.orEmpty()
+        if (sheetSeasons.isNotEmpty()) {
+            ModalBottomSheet(
+                onDismissRequest = { seasonSheetVisible = false },
+                containerColor = Color(0xFF101218),
+                contentColor = TextPrimary,
+                dragHandle = null,
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 26.dp)
+                        .testTag("select_season_sheet")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Select season (${sheetSeasons.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            ),
+                            color = Color.White
+                        )
+                        IconButton(
+                            onClick = { seasonSheetVisible = false },
+                            modifier = Modifier.testTag("close_select_season_sheet")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close season selector",
+                                tint = Color(0xFF8C92A4),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = Color(0xFF232630), thickness = 0.8.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        sheetSeasons.forEach { se ->
+                            val isSelected = se.seasonNumber == state.selectedSeason
+                            val paddedTitle = run {
+                                val raw = se.title.trim()
+                                val num = Regex("^Season\\s+(\\d+)$", RegexOption.IGNORE_CASE)
+                                    .find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                if (num != null) "Season ${num.toString().padStart(2, '0')}"
+                                else raw.ifBlank { "Season ${se.seasonNumber.toString().padStart(2, '0')}" }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) {
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0xFF142E32), Color(0xFF16422C))
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0xFF23252C), Color(0xFF23252C))
+                                            )
+                                        }
+                                    )
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                1.dp,
+                                                Color(0xFF00E676).copy(alpha = 0.38f),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        seasonSheetVisible = false
+                                        if (!isSelected) {
+                                            val firstEp = se.episodes.firstOrNull()?.episode ?: 1
+                                            onSelectEpisode(se.seasonNumber, firstEp)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp)
+                                    .testTag("season_option_${se.seasonNumber}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = paddedTitle,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 15.5.sp
+                                        ),
+                                        color = if (isSelected) Color(0xFF00E676) else Color(0xFFE4E7EF)
+                                    )
+                                    Text(
+                                        text = "• ${se.episodes.size} Ep${if (se.episodes.size != 1) "s" else ""}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isSelected) Color(0xFF00E676).copy(alpha = 0.85f) else Color(0xFF8C92A4)
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected season",
+                                        tint = Color(0xFF00E676),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

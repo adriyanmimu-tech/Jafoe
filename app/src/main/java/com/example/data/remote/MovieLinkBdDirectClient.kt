@@ -725,7 +725,7 @@ class MovieLinkBdDirectClient {
                     val sortedEps = eps.sortedBy { it.number }
                     SeasonInfo(
                         seasonNumber = seasonNum,
-                        title = "Season $seasonNum",
+                        title = "Season ${seasonNum.toString().padStart(2, '0')}",
                         episodes = sortedEps.map { ep ->
                             EpisodeInfo(
                                 season = ep.season,

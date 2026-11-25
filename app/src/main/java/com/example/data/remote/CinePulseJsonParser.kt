@@ -957,19 +957,31 @@ object CinePulseJsonParser {
         val seasons = mutableListOf<SeasonInfo>()
         val resourceObj = data.optJSONObject("resource") ?: subject.optJSONObject("resource")
         val seasonsArr = resourceObj?.optJSONArray("seasons")
+            ?: resourceObj?.optJSONArray("seasonList")
             ?: data.optJSONArray("seasons")
+            ?: data.optJSONArray("seasonList")
             ?: subject.optJSONArray("seasons")
+            ?: subject.optJSONArray("seasonList")
             ?: data.optJSONArray("episodesBySeason")
 
         if (seasonsArr != null) {
+            val seenSeasonNums = HashSet<Int>()
             for (i in 0 until seasonsArr.length()) {
                 val sObj = seasonsArr.optJSONObject(i) ?: continue
                 val rawSe = sObj.optInt("se", sObj.optInt("season", sObj.optInt("seasonNumber", i + 1)))
-                val maxEp = sObj.optInt("maxEp", sObj.optInt("episodeCount", sObj.optInt("totalEpisodes", 0)))
-                // MovieBox returns a single placeholder season with se=0 & maxEp=0 for movies; skip it so movies stay movies.
-                if (rawSe == 0 && maxEp <= 0) continue
-                val seNum = rawSe.coerceAtLeast(1)
+                val maxEp = maxOf(
+                    sObj.optInt("maxEp", 0),
+                    sObj.optInt("episodeCount", 0),
+                    sObj.optInt("totalEpisodes", 0),
+                    sObj.optInt("epCount", 0),
+                    sObj.optInt("epNum", 0)
+                )
+                val allEpStr = sObj.firstNonBlank("allEp", "epList", "episodeList")
                 val epArr = sObj.optJSONArray("episodes") ?: sObj.optJSONArray("list")
+
+                // Upstream returns a single placeholder season with se=0 & maxEp=0 & no episodes for movies; skip it so movies stay movies.
+                if (rawSe == 0 && maxEp <= 0 && allEpStr.isBlank() && (epArr == null || epArr.length() == 0)) continue
+                val seNum = rawSe.coerceAtLeast(1)
                 val episodes = mutableListOf<EpisodeInfo>()
 
                 if (epArr != null && epArr.length() > 0) {
@@ -991,22 +1003,55 @@ object CinePulseJsonParser {
                             episodes.add(EpisodeInfo(seNum, epNum, "Episode $epNum"))
                         }
                     }
+                } else if (allEpStr.isNotBlank()) {
+                    val parsedEpNums = LinkedHashSet<Int>()
+                    allEpStr.split(',', ';', ' ').forEach { token ->
+                        val t = token.trim()
+                        if (t.contains('-')) {
+                            val parts = t.split('-')
+                            val start = parts.getOrNull(0)?.trim()?.toIntOrNull()
+                            val end = parts.getOrNull(1)?.trim()?.toIntOrNull()
+                            if (start != null && end != null && end >= start) {
+                                for (n in start..end.coerceAtMost(start + 1500)) {
+                                    if (n > 0) parsedEpNums.add(n)
+                                }
+                            }
+                        } else {
+                            t.toIntOrNull()?.takeIf { it > 0 }?.let { parsedEpNums.add(it) }
+                        }
+                    }
+                    if (parsedEpNums.isNotEmpty()) {
+                        parsedEpNums.sorted().take(1500).forEach { epNum ->
+                            episodes.add(EpisodeInfo(seNum, epNum, "Episode $epNum"))
+                        }
+                    } else if (maxEp > 0) {
+                        for (epNum in 1..maxEp.coerceAtMost(1500)) {
+                            episodes.add(EpisodeInfo(seNum, epNum, "Episode $epNum"))
+                        }
+                    }
                 } else if (maxEp > 0) {
-                    for (epNum in 1..maxEp.coerceAtMost(200)) {
+                    for (epNum in 1..maxEp.coerceAtMost(1500)) {
                         episodes.add(EpisodeInfo(seNum, epNum, "Episode $epNum"))
                     }
+                } else if (rawSe > 0) {
+                    // Season exists in upstream metadata even if episode count isn't populated yet
+                    episodes.add(EpisodeInfo(seNum, 1, "Episode 1"))
                 }
 
-                if (episodes.isNotEmpty()) {
+                if (episodes.isNotEmpty() && seenSeasonNums.add(seNum)) {
+                    val padded = seNum.toString().padStart(2, '0')
+                    val rawTitle = sObj.firstNonBlank("title", "name")
+                    val formattedTitle = rawTitle.ifBlank { "Season $padded" }
                     seasons.add(
                         SeasonInfo(
                             seasonNumber = seNum,
-                            title = sObj.firstNonBlank("title", "name").ifBlank { "Season $seNum" },
+                            title = formattedTitle,
                             episodes = episodes
                         )
                     )
                 }
             }
+            seasons.sortBy { it.seasonNumber }
         }
 
         // Support seasons / episodesBySeason returned as a JSONObject map (e.g. {"1": [...], "Season 2": [...]})
@@ -1046,7 +1091,7 @@ object CinePulseJsonParser {
                             }
                         }
                         if (episodes.isNotEmpty()) {
-                            parsedSeasons.add(SeasonInfo(seNum, "Season $seNum", episodes))
+                            parsedSeasons.add(SeasonInfo(seNum, "Season ${seNum.toString().padStart(2, '0')}", episodes))
                         }
                     }
                 }
@@ -1072,7 +1117,7 @@ object CinePulseJsonParser {
                 if (eps.isNotEmpty()) {
                     seasons.addAll(
                         eps.groupBy { it.season }.entries.sortedBy { it.key }.map { (se, list) ->
-                            SeasonInfo(se, "Season $se", list)
+                            SeasonInfo(se, "Season ${se.toString().padStart(2, '0')}", list)
                         }
                     )
                 }

@@ -741,6 +741,8 @@ fun CinePulseVideoPlayer(
                         player = exoPlayer
                         keepScreenOn = true
                         useController = false
+                        isClickable = false
+                        isFocusable = false
                         resizeMode = targetResizeMode
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         layoutParams = ViewGroup.LayoutParams(

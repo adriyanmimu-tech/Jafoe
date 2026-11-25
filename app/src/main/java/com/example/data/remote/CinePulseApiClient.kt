@@ -27,7 +27,9 @@ import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -52,13 +54,15 @@ private data class TimedCacheEntry<T>(
 class CinePulseApiClient(
     private val defaultApiKey: String = BuildConfig.CINEPULSE_API_KEY,
     private val movieBoxDirect: MovieBoxDirectClient = MovieBoxDirectClient(),
-    private val movieLinkBdDirect: MovieLinkBdDirectClient = MovieLinkBdDirectClient()
+    private val movieLinkBdDirect: MovieLinkBdDirectClient = MovieLinkBdDirectClient(),
+    private val cacheDir: File? = null
 ) {
     companion object {
         private const val TAG = "CinedorHybrid"
         const val BASE_URL = "https://inepulse-edge.siamvai9474737.workers.dev"
         private const val PLACEHOLDER_KEY = "YOUR_CINEPULSE_API_KEY"
         private const val CACHE_TTL_MS = 180_000L
+        private const val DISK_HOME_CACHE_MAX_AGE_MS = 6L * 60L * 60L * 1000L
 
         @Volatile
         var currentActiveApiKey: String = sanitizeKey(BuildConfig.CINEPULSE_API_KEY)
@@ -262,23 +266,23 @@ class CinePulseApiClient(
             val upcomingDeferred = async { runCatching { getUpcoming(source, safeMode, language.code) }.getOrDefault(emptyList()) }
             val trendingDeferred = async { runCatching { getTrending(source, safeMode, language.code) }.getOrDefault(emptyList()) }
 
-            // Wait for fast MovieBox Direct or Worker first, then apply a SINGLE shared grace deadline
-            // (instead of stacking 8.5s + 8.5s + 8.5s + 5.5s sequentially!) so banners & posters appear ASAP!
-            val directFeed = withTimeoutOrNull(3600L) { directDeferred.await() }
+            // Wait for fast MovieBox Direct first, then apply ONE tight shared deadline
+            // so Home banners & posters start loading immediately instead of stalling 4–6 seconds!
+            val directFeed = withTimeoutOrNull(2600L) { directDeferred.await() }
             val hasFastPrimary = directFeed != null && (directFeed.sections.isNotEmpty() || directFeed.banners.isNotEmpty())
-            val sharedGraceMs = if (hasFastPrimary) 1600L else 5500L
+            val sharedGraceMs = if (hasFastPrimary) 900L else 4200L
             val mergeDeadlineAt = System.currentTimeMillis() + sharedGraceMs
-            fun remainingMs(minMs: Long = 250L): Long =
+            fun remainingMs(minMs: Long = 80L): Long =
                 (mergeDeadlineAt - System.currentTimeMillis()).coerceAtLeast(minMs)
 
-            val workerFeed = withTimeoutOrNull(remainingMs(if (hasFastPrimary) 300L else 3500L)) { workerDeferred.await() }
-            val directMlbdFeed = withTimeoutOrNull(remainingMs(if (source == ContentSource.MOVIELINKBD) 4500L else 300L)) {
+            val workerFeed = withTimeoutOrNull(remainingMs(if (hasFastPrimary) 120L else 2800L)) { workerDeferred.await() }
+            val directMlbdFeed = withTimeoutOrNull(remainingMs(if (source == ContentSource.MOVIELINKBD) 3600L else 120L)) {
                 directMlbdDeferred.await()
             }
             val workerMlbdFeed = if (directMlbdFeed != null && (directMlbdFeed.sections.isNotEmpty() || directMlbdFeed.banners.isNotEmpty())) {
                 null
             } else {
-                withTimeoutOrNull(remainingMs(250L)) { workerMlbdDeferred.await() }
+                withTimeoutOrNull(remainingMs(100L)) { workerMlbdDeferred.await() }
             }
 
             val mlbdFeed = when {
@@ -334,8 +338,9 @@ class CinePulseApiClient(
                     primary.sections
                 }
 
+                // Reuse the same remaining budget so we never stack extra 900+800+700ms delays after primary is ready
                 val mergedTrending = if (mergeBothSites) {
-                    val fetchedTrending = withTimeoutOrNull(900L) { trendingDeferred.await() }.orEmpty()
+                    val fetchedTrending = withTimeoutOrNull(remainingMs(180L)) { trendingDeferred.await() }.orEmpty()
                     val combinedRaw = primary.trendingItems + mlbdFeed?.trendingItems.orEmpty() +
                         directFeed?.trendingItems.orEmpty() + fetchedTrending
                     interleaveDualSite(
@@ -343,11 +348,11 @@ class CinePulseApiClient(
                         combinedRaw.filter { it.source.equals("movielinkbd", ignoreCase = true) }
                     )
                 } else {
-                    primary.trendingItems.ifEmpty { withTimeoutOrNull(1100L) { trendingDeferred.await() }.orEmpty() }
+                    primary.trendingItems.ifEmpty { withTimeoutOrNull(remainingMs(350L)) { trendingDeferred.await() }.orEmpty() }
                 }
 
                 val mergedUpcoming = if (mergeBothSites) {
-                    val fetchedUpcoming = withTimeoutOrNull(800L) { upcomingDeferred.await() }.orEmpty()
+                    val fetchedUpcoming = withTimeoutOrNull(remainingMs(120L)) { upcomingDeferred.await() }.orEmpty()
                     val combinedUpcoming = primary.upcomingItems +
                         directFeed?.upcomingItems.orEmpty() +
                         mlbdFeed?.upcomingItems.orEmpty() +
@@ -359,7 +364,7 @@ class CinePulseApiClient(
                 } else {
                     primary.upcomingItems
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.upcomingItems.orEmpty() else mlbdFeed?.upcomingItems.orEmpty() }
-                        .ifEmpty { withTimeoutOrNull(900L) { upcomingDeferred.await() }.orEmpty() }
+                        .ifEmpty { withTimeoutOrNull(remainingMs(200L)) { upcomingDeferred.await() }.orEmpty() }
                 }
 
                 primary.copy(
@@ -367,7 +372,7 @@ class CinePulseApiClient(
                     sections = mergedSections,
                     sportsMatches = primary.sportsMatches
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.sportsMatches.orEmpty() else emptyList() }
-                        .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(700L) { sportsDeferred.await() }.orEmpty() else emptyList() },
+                        .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(remainingMs(120L)) { sportsDeferred.await() }.orEmpty() else emptyList() },
                     upcomingItems = mergedUpcoming,
                     trendingItems = mergedTrending
                 )
@@ -398,8 +403,141 @@ class CinePulseApiClient(
 
         if (feed.banners.isNotEmpty() || feed.sections.isNotEmpty() || feed.trendingItems.isNotEmpty()) {
             homeCache[cacheKey] = TimedCacheEntry(feed, System.currentTimeMillis() + CACHE_TTL_MS)
+            saveHomeToDiskCache(cacheKey, feed)
         }
         feed
+        }
+    }
+
+    suspend fun getCachedHome(
+        source: ContentSource,
+        language: ContentLanguage,
+        safeMode: Boolean
+    ): HomeFeed? = withContext(Dispatchers.IO) {
+        val cacheKey = "${source.apiValue}:${language.code}:$safeMode"
+        homeCache.getFresh(cacheKey)?.let { return@withContext it }
+        val file = homeCacheFile(cacheKey) ?: return@withContext null
+        if (!file.exists()) return@withContext null
+        if (System.currentTimeMillis() - file.lastModified() > DISK_HOME_CACHE_MAX_AGE_MS) {
+            return@withContext null
+        }
+        runCatching {
+            val root = JSONObject(file.readText())
+            fun decodeItem(obj: JSONObject): MediaItem {
+                val genresArr = obj.optJSONArray("genres")
+                val genres = buildList {
+                    if (genresArr != null) {
+                        for (i in 0 until genresArr.length()) {
+                            val g = genresArr.optString(i).trim()
+                            if (g.isNotBlank()) add(g)
+                        }
+                    }
+                }
+                return MediaItem(
+                    id = obj.optString("id"),
+                    title = obj.optString("title"),
+                    posterUrl = obj.optString("posterUrl"),
+                    backdropUrl = obj.optString("backdropUrl"),
+                    mediaType = runCatching {
+                        com.example.data.model.MediaCategoryType.valueOf(obj.optString("mediaType"))
+                    }.getOrDefault(com.example.data.model.MediaCategoryType.MOVIE),
+                    rating = obj.optString("rating"),
+                    year = obj.optString("year"),
+                    country = obj.optString("country"),
+                    genres = genres,
+                    description = obj.optString("description"),
+                    source = obj.optString("source").ifBlank { "moviebox" },
+                    detailPath = obj.optString("detailPath"),
+                    qualityBadge = obj.optString("qualityBadge"),
+                    languageBadge = obj.optString("languageBadge"),
+                    releaseDate = obj.optString("releaseDate")
+                )
+            }
+            fun decodeList(arr: JSONArray?): List<MediaItem> {
+                if (arr == null) return emptyList()
+                return buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { add(decodeItem(it)) }
+                    }
+                }
+            }
+            val sections = buildList {
+                val secArr = root.optJSONArray("sections")
+                if (secArr != null) {
+                    for (i in 0 until secArr.length()) {
+                        val sObj = secArr.optJSONObject(i) ?: continue
+                        val items = decodeList(sObj.optJSONArray("items"))
+                        if (items.isNotEmpty()) {
+                            add(
+                                com.example.data.model.HomeSection(
+                                    id = sObj.optString("id"),
+                                    title = sObj.optString("title"),
+                                    categoryPath = sObj.optString("categoryPath"),
+                                    items = items,
+                                    isRanked = sObj.optBoolean("isRanked", false),
+                                    isUpcoming = sObj.optBoolean("isUpcoming", false)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            val feed = HomeFeed(
+                banners = decodeList(root.optJSONArray("banners")),
+                sections = sections,
+                trendingItems = decodeList(root.optJSONArray("trendingItems")),
+                upcomingItems = decodeList(root.optJSONArray("upcomingItems"))
+            )
+            feed.takeIf { it.banners.isNotEmpty() || it.sections.isNotEmpty() || it.trendingItems.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private fun homeCacheFile(cacheKey: String): File? {
+        val dir = cacheDir ?: return null
+        val safeName = cacheKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(dir, "cinedor_home_cache_$safeName.json")
+    }
+
+    private fun saveHomeToDiskCache(cacheKey: String, feed: HomeFeed) {
+        val file = homeCacheFile(cacheKey) ?: return
+        runCatching {
+            fun encodeItem(item: MediaItem): JSONObject = JSONObject().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("posterUrl", item.posterUrl)
+                put("backdropUrl", item.backdropUrl)
+                put("mediaType", item.mediaType.name)
+                put("rating", item.rating)
+                put("year", item.year)
+                put("country", item.country)
+                put("genres", JSONArray(item.genres.take(3)))
+                put("description", item.description.take(240))
+                put("source", item.source)
+                put("detailPath", item.detailPath)
+                put("qualityBadge", item.qualityBadge)
+                put("languageBadge", item.languageBadge)
+                put("releaseDate", item.releaseDate)
+            }
+            val root = JSONObject().apply {
+                put("banners", JSONArray().apply { feed.banners.take(8).forEach { put(encodeItem(it)) } })
+                put("trendingItems", JSONArray().apply { feed.trendingItems.take(20).forEach { put(encodeItem(it)) } })
+                put("upcomingItems", JSONArray().apply { feed.upcomingItems.take(12).forEach { put(encodeItem(it)) } })
+                put("sections", JSONArray().apply {
+                    feed.sections.take(8).forEach { sec ->
+                        put(
+                            JSONObject().apply {
+                                put("id", sec.id)
+                                put("title", sec.title)
+                                put("categoryPath", sec.categoryPath)
+                                put("isRanked", sec.isRanked)
+                                put("isUpcoming", sec.isUpcoming)
+                                put("items", JSONArray().apply { sec.items.take(14).forEach { put(encodeItem(it)) } })
+                            }
+                        )
+                    }
+                })
+            }
+            file.writeText(root.toString())
         }
     }
 
@@ -831,13 +969,16 @@ class CinePulseApiClient(
 
     suspend fun suggest(query: String, source: ContentSource, safeMode: Boolean, lang: String = "en"): List<String> {
         if (source == ContentSource.MOVIEBOX || !isApiKeyConfigured) {
-            return movieBoxDirect.suggest(query, lang, safeMode)
+            return runCatching { movieBoxDirect.suggest(query, lang, safeMode) }.getOrDefault(emptyList())
         }
-        return runCatching {
+        val workerResults = runCatching {
             val (body, _) = getJson("/api/v1/suggest", mapOf("q" to query, "source" to source.apiValue))
             CinePulseJsonParser.parseSuggestions(body, safeMode)
-        }.getOrElse {
-            movieBoxDirect.suggest(query, lang, safeMode)
+        }.getOrDefault(emptyList())
+        return if (workerResults.isNotEmpty()) {
+            workerResults
+        } else {
+            runCatching { movieBoxDirect.suggest(query, lang, safeMode) }.getOrDefault(emptyList())
         }
     }
 

@@ -85,70 +85,84 @@ import com.example.ui.viewmodel.CinePulseViewModel
 import com.example.ui.viewmodel.UiState
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        @Volatile
+        private var sharedImageLoader: ImageLoader? = null
+
+        private fun getOrCreateImageLoader(context: android.content.Context): ImageLoader {
+            sharedImageLoader?.let { return it }
+            return synchronized(this) {
+                sharedImageLoader?.let { return@synchronized it }
+                val appCtx = context.applicationContext
+                val imageOkHttp = OkHttpClient.Builder()
+                    .dispatcher(
+                        Dispatcher().apply {
+                            maxRequests = 96
+                            maxRequestsPerHost = 32
+                        }
+                    )
+                    .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+                    .dns(MovieBoxDirectClient.TENGINE_CDN_DNS)
+                    .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                    .connectTimeout(4, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .retryOnConnectionFailure(true)
+                    .addInterceptor { chain ->
+                        val orig = chain.request()
+                        val host = orig.url.host.lowercase()
+                        val req = orig.newBuilder()
+                            .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+                            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                        val isMovieBoxImageHost = host.contains("aoneroom") ||
+                            host.contains("hakunaymatata") ||
+                            host.contains("pbcdn") ||
+                            host.contains("pacdn") ||
+                            host.contains("moviebox") ||
+                            host.contains("movie-box")
+                        if (isMovieBoxImageHost) {
+                            req.header("Referer", MovieBoxDirectClient.DEFAULT_REFERER)
+                        } else if (host.contains("movielinkbd")) {
+                            req.header("Referer", "https://${orig.url.host}/")
+                        }
+                        if (host.contains("inepulse-edge.siamvai9474737.workers.dev")) {
+                            val activeKey = CinePulseApiClient.currentActiveApiKey
+                            if (activeKey.isNotBlank()) {
+                                req.header("x-api-key", activeKey)
+                            }
+                        }
+                        chain.proceed(req.build())
+                    }
+                    .build()
+
+                ImageLoader.Builder(appCtx)
+                    .okHttpClient(imageOkHttp)
+                    .allowRgb565(true)
+                    .allowHardware(true)
+                    .memoryCache {
+                        MemoryCache.Builder(appCtx)
+                            .maxSizePercent(0.32)
+                            .build()
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(appCtx.cacheDir.resolve("cinedor_image_cache"))
+                            .maxSizeBytes(220L * 1024L * 1024L)
+                            .build()
+                    }
+                    .respectCacheHeaders(false)
+                    .crossfade(70)
+                    .build()
+                    .also { sharedImageLoader = it }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // High-concurrency Coil ImageLoader with CDN-friendly headers, RGB_565 decoding, & 150MB disk cache
-        Coil.setImageLoader {
-            val imageOkHttp = OkHttpClient.Builder()
-                .dispatcher(
-                    Dispatcher().apply {
-                        maxRequests = 96
-                        maxRequestsPerHost = 32
-                    }
-                )
-                .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
-                .dns(MovieBoxDirectClient.TENGINE_CDN_DNS)
-                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(true)
-                .addInterceptor { chain ->
-                    val orig = chain.request()
-                    val host = orig.url.host.lowercase()
-                    val req = orig.newBuilder()
-                        .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
-                        .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                    val isMovieBoxImageHost = host.contains("aoneroom") ||
-                        host.contains("hakunaymatata") ||
-                        host.contains("pbcdn") ||
-                        host.contains("pacdn") ||
-                        host.contains("moviebox") ||
-                        host.contains("movie-box")
-                    if (isMovieBoxImageHost) {
-                        req.header("Referer", MovieBoxDirectClient.DEFAULT_REFERER)
-                    } else if (host.contains("movielinkbd")) {
-                        req.header("Referer", "https://${orig.url.host}/")
-                    }
-                    if (host.contains("inepulse-edge.siamvai9474737.workers.dev")) {
-                        val activeKey = CinePulseApiClient.currentActiveApiKey
-                        if (activeKey.isNotBlank()) {
-                            req.header("x-api-key", activeKey)
-                        }
-                    }
-                    chain.proceed(req.build())
-                }
-                .build()
-
-            ImageLoader.Builder(applicationContext)
-                .okHttpClient(imageOkHttp)
-                .allowRgb565(true)
-                .allowHardware(true)
-                .memoryCache {
-                    MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.32)
-                        .build()
-                }
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(cacheDir.resolve("cinedor_image_cache"))
-                        .maxSizeBytes(200L * 1024L * 1024L)
-                        .build()
-                }
-                .respectCacheHeaders(false)
-                .crossfade(80)
-                .build()
-        }
+        // Reuse singleton high-concurrency Coil ImageLoader across activity recreations
+        val loader = getOrCreateImageLoader(applicationContext)
+        Coil.setImageLoader(loader)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -186,7 +200,7 @@ fun CinedorMainShell() {
                 val db = CinePulseDatabase.getInstance(app)
                 val libraryRepo = LocalLibraryRepository(db.libraryDao())
                 CinePulseViewModel(
-                    apiClient = CinePulseApiClient(),
+                    apiClient = CinePulseApiClient(cacheDir = app.cacheDir),
                     libraryRepository = libraryRepo,
                     preferencesRepository = UserPreferencesRepository(app),
                     downloadManager = VideoDownloadManager(app, libraryRepo),

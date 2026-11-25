@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -97,6 +98,7 @@ import com.example.data.model.MediaDetail
 import com.example.data.model.MediaItem
 import com.example.data.model.StaffDetail
 import com.example.data.model.StreamOption
+import com.example.data.remote.CinePulseJsonParser
 import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CinePulseVideoPlayer
 import com.example.ui.components.PosterCard
@@ -161,7 +163,6 @@ fun DetailPlayerScreen(
     var languageSheetVisible by remember { mutableStateOf(false) }
     var resourceInfoDialogVisible by remember { mutableStateOf(false) }
     var sportsChannelDropdownExpanded by remember { mutableStateOf(false) }
-    var qualityDropdownExpanded by remember { mutableStateOf(false) }
     var seasonSheetVisible by remember { mutableStateOf(false) }
     var downloadSheetVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
@@ -398,7 +399,7 @@ fun DetailPlayerScreen(
                             color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(
@@ -556,9 +557,18 @@ fun DetailPlayerScreen(
                         }
                     }
 
-                    // Screenshot 2 Action Pills Row: Share • Download • View downloads • My List • Switch Server • Subtitles
+                    // Action Pills Row matching reference: Add to list • Share • Download • View downloads • Switch Server • Subtitles
                     Spacer(modifier = Modifier.height(12.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            MovieBoxActionPill(
+                                icon = if (isInWatchlist) Icons.Rounded.Check else CinedorIcons.PlaylistAdd,
+                                label = if (isInWatchlist) "In list" else "Add to list",
+                                active = isInWatchlist,
+                                onClick = { onToggleWatchlist(displayItem) },
+                                testTag = "detail_watchlist_button"
+                            )
+                        }
                         item {
                             MovieBoxActionPill(
                                 icon = Icons.Rounded.Share,
@@ -611,15 +621,6 @@ fun DetailPlayerScreen(
                                     testTag = "detail_view_downloads_pill"
                                 )
                             }
-                        }
-                        item {
-                            MovieBoxActionPill(
-                                icon = if (isInWatchlist) Icons.Rounded.Check else CinedorIcons.PlaylistAdd,
-                                label = if (isInWatchlist) "In list" else "My List",
-                                active = isInWatchlist,
-                                onClick = { onToggleWatchlist(displayItem) },
-                                testTag = "detail_watchlist_button"
-                            )
                         }
                         if (!isPlayingOfflineNow) {
                             item {
@@ -705,24 +706,16 @@ fun DetailPlayerScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Dropdown selectors row: Language/Dub selector ("Hindi dub v" / "Original Audio v") + Season dropdown
+                    // Dropdown selectors row: Clean compact Language/Dub selector ("Hindi dub v" / "Original audio v") + Season dropdown (when >1 season)
                     val availableDubs = remember(detail, item) {
                         val parsed = detail?.dubs.orEmpty()
                         if (parsed.isNotEmpty()) {
-                            parsed
+                            parsed.map { it.copy(label = CinePulseJsonParser.sanitizeDubLabel(it.label)) }
                         } else {
-                            val bracket = Regex("\\[([^\\]]+)]").find(item.title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                            val hint = bracket.ifBlank { item.languageBadge.trim() }
-                            val label = when {
-                                hint.isBlank() -> "Original Audio"
-                                hint.contains("original", true) -> "Original Audio"
-                                hint.contains("dub", true) -> hint
-                                else -> "$hint dub"
-                            }
                             listOf(
                                 DubOption(
                                     subjectId = item.id,
-                                    label = label,
+                                    label = CinePulseJsonParser.inferDubLabel(item.title, item.languageBadge),
                                     detailPath = item.detailPath,
                                     isCurrent = true
                                 )
@@ -742,27 +735,29 @@ fun DetailPlayerScreen(
                             if (state.streams.size > 1) {
                                 Box {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(7.dp),
                                         color = ObsidianSurface,
                                         modifier = Modifier
-                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(7.dp))
                                             .clickable { sportsChannelDropdownExpanded = true }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Text(
                                                 text = state.selectedStream?.label ?: "Select Channel",
                                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                                color = TextPrimary
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Icon(
                                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                                 contentDescription = "Select channel",
                                                 tint = TextSecondary,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
                                     }
@@ -788,39 +783,42 @@ fun DetailPlayerScreen(
                                 }
                             }
                         } else {
-                            // 1. Language / Original Audio Selector ("Original Audio ⌄" / "Hindi dub ⌄")
+                            // 1. Clean compact Language / Dub Selector ("Hindi dub v" / "Original audio v") matching reference
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF13161C),
+                                shape = RoundedCornerShape(7.dp),
+                                color = Color(0xFF14171E),
                                 modifier = Modifier
-                                    .border(1.dp, Color(0xFF2E3340), RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color(0xFF2D323E), RoundedCornerShape(7.dp))
                                     .clickable { languageSheetVisible = true }
                                     .testTag("detail_language_dub_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text(
                                         text = activeDub.label,
                                         style = MaterialTheme.typography.labelLarge.copy(
-                                            fontSize = 13.5.sp,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium
                                         ),
-                                        color = TextPrimary
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 156.dp)
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = "Select language",
                                         tint = TextSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
 
-                            // 2. Season Selector ("Season 01 ⌄") — always shown right beside Audio for series/anime/dramas
-                            if (seasons.isNotEmpty() && currentSeason != null) {
+                            // 2. Season Selector ("Season 01 v") — shown only when multiple seasons exist (matches reference)
+                            if (seasons.size > 1 && currentSeason != null) {
                                 val formattedSeasonLabel = remember(currentSeason) {
                                     val raw = currentSeason.title.trim()
                                     val digits = Regex("^Season\\s+(\\d+)$", RegexOption.IGNORE_CASE)
@@ -832,97 +830,34 @@ fun DetailPlayerScreen(
                                     }
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF13161C),
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = Color(0xFF14171E),
                                     modifier = Modifier
-                                        .border(1.dp, Color(0xFF2E3340), RoundedCornerShape(8.dp))
+                                        .border(1.dp, Color(0xFF2D323E), RoundedCornerShape(7.dp))
                                         .clickable { seasonSheetVisible = true }
                                         .testTag("detail_season_selector_button")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Text(
                                             text = formattedSeasonLabel,
                                             style = MaterialTheme.typography.labelLarge.copy(
-                                                fontSize = 13.5.sp,
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium
                                             ),
-                                            color = TextPrimary
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Icon(
                                             imageVector = Icons.Rounded.KeyboardArrowDown,
                                             contentDescription = "Select season",
                                             tint = TextSecondary,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
-                                    }
-                                }
-                            }
-
-                            // 3. Original Resource Quality / Stream Selector
-                            if (state.streams.size > 1 && !isPlayingOfflineNow) {
-                                Box {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = ObsidianSurface,
-                                        modifier = Modifier
-                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                                            .clickable { qualityDropdownExpanded = true }
-                                            .testTag("detail_resource_quality_button")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = CinedorIcons.HighQuality,
-                                                contentDescription = null,
-                                                tint = CinedorPink,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = state.selectedStream?.quality?.ifBlank { "HD" } ?: "Quality",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                                color = TextPrimary
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = "Select quality",
-                                                tint = TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = qualityDropdownExpanded,
-                                        onDismissRequest = { qualityDropdownExpanded = false },
-                                        modifier = Modifier.background(ObsidianCard)
-                                    ) {
-                                        state.streams.forEach { opt ->
-                                            val cleanLbl = com.example.data.model.BrandSanitizer.cleanStreamLabel(
-                                                raw = opt.label,
-                                                quality = opt.quality,
-                                                format = opt.format
-                                            )
-                                            val selected = state.selectedStream?.url == opt.url
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = cleanLbl,
-                                                        color = if (selected) CinedorMagenta else TextPrimary,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                                    )
-                                                },
-                                                onClick = {
-                                                    qualityDropdownExpanded = false
-                                                    onSelectStream(opt)
-                                                }
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -1005,11 +940,7 @@ fun DetailPlayerScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable {
-                                    if (state.streams.size > 1 && !isPlayingOfflineNow) {
-                                        qualityDropdownExpanded = true
-                                    } else {
-                                        onRetryStream()
-                                    }
+                                    onRetryStream()
                                 }
                                 .padding(horizontal = 14.dp, vertical = 14.dp)
                                 .testTag("detail_original_resource_card")
@@ -1040,18 +971,13 @@ fun DetailPlayerScreen(
                             item {
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 54.dp, height = 50.dp)
+                                        .size(width = 52.dp, height = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (allEpisodesExpanded) CinedorTintedSurface else ObsidianCard)
-                                        .then(
+                                        .background(
                                             if (allEpisodesExpanded) {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    CinedorMagenta.copy(alpha = 0.55f),
-                                                    RoundedCornerShape(8.dp)
-                                                )
+                                                Brush.linearGradient(listOf(Color(0xFF0E3328), Color(0xFF13262B)))
                                             } else {
-                                                Modifier
+                                                Brush.linearGradient(listOf(Color(0xFF1E2128), Color(0xFF1E2128)))
                                             }
                                         )
                                         .clickable { allEpisodesExpanded = !allEpisodesExpanded }
@@ -1060,8 +986,8 @@ fun DetailPlayerScreen(
                                 ) {
                                     Text(
                                         text = if (allEpisodesExpanded) "Hide" else "All",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (allEpisodesExpanded) CinedorMagenta else TextPrimary
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                        color = if (allEpisodesExpanded) Color(0xFF00E676) else TextPrimary
                                     )
                                 }
                             }
@@ -1071,20 +997,13 @@ fun DetailPlayerScreen(
                                 val epDownloaded = downloads.any { it.id == epDownloadId && it.status == DownloadStatus.COMPLETED }
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 54.dp, height = 50.dp)
+                                        .size(width = 52.dp, height = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(
-                                            if (selected) CinedorTintedSurface else ObsidianCard
-                                        )
-                                        .then(
                                             if (selected) {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    CinedorMagenta.copy(alpha = 0.5f),
-                                                    RoundedCornerShape(8.dp)
-                                                )
+                                                Brush.linearGradient(listOf(Color(0xFF0D3A2B), Color(0xFF13282D)))
                                             } else {
-                                                Modifier
+                                                Brush.linearGradient(listOf(Color(0xFF1E2128), Color(0xFF1E2128)))
                                             }
                                         )
                                         .clickable { onSelectEpisode(ep.season, ep.episode) }
@@ -1096,7 +1015,7 @@ fun DetailPlayerScreen(
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ),
-                                        color = if (selected) CinedorMagenta else TextPrimary
+                                        color = if (selected) Color(0xFF00E676) else TextPrimary
                                     )
                                     if (epDownloaded) {
                                         Box(
@@ -1473,20 +1392,12 @@ fun DetailPlayerScreen(
         val sheetDubs = remember(detailForDubs, item) {
             val parsed = detailForDubs?.dubs.orEmpty()
             if (parsed.isNotEmpty()) {
-                parsed
+                parsed.map { it.copy(label = CinePulseJsonParser.sanitizeDubLabel(it.label)) }
             } else {
-                val bracket = Regex("\\[([^\\]]+)]").find(item.title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                val hint = bracket.ifBlank { item.languageBadge.trim() }
-                val label = when {
-                    hint.isBlank() -> "Original Audio"
-                    hint.contains("original", true) -> "Original Audio"
-                    hint.contains("dub", true) -> hint
-                    else -> "$hint dub"
-                }
                 listOf(
                     DubOption(
                         subjectId = item.id,
-                        label = label,
+                        label = CinePulseJsonParser.inferDubLabel(item.title, item.languageBadge),
                         detailPath = item.detailPath,
                         isCurrent = true
                     )
@@ -2054,14 +1965,14 @@ private fun MovieBoxActionPill(
 ) {
     Surface(
         shape = CircleShape,
-        color = if (active) CinedorTintedSurface else ObsidianCard,
+        color = if (active) CinedorTintedSurface else Color(0xFF21242B),
         modifier = Modifier
-            .height(38.dp)
+            .height(36.dp)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -2069,7 +1980,7 @@ private fun MovieBoxActionPill(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (active) CinedorMagenta else TextPrimary,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = label,

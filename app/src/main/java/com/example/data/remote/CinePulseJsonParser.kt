@@ -853,7 +853,14 @@ object CinePulseJsonParser {
                 val elem = arr.opt(i)
                 val text = when (elem) {
                     is String -> elem.trim()
-                    is JSONObject -> elem.firstNonBlank("title", "keyword", "word", "name", "query", "text")
+                    is JSONObject -> {
+                        elem.firstNonBlank("title", "keyword", "word", "name", "query", "text")
+                            .ifBlank {
+                                elem.optJSONObject("subject")
+                                    ?.firstNonBlank("title", "name")
+                                    .orEmpty()
+                            }
+                    }
                     else -> ""
                 }
                 if (text.isNotBlank() && (!safeMode || isSafeText(text))) {
@@ -865,17 +872,24 @@ object CinePulseJsonParser {
         when (root) {
             is JSONArray -> extract(root)
             is JSONObject -> {
-                listOf("everyoneSearch", "suggestions", "items", "list", "keywords", "hotSearch", "results", "data", "moviebox", "movielinkbd")
-                    .forEach { k ->
-                        val node = root.opt(k)
-                        when (node) {
-                            is JSONArray -> extract(node)
-                            is JSONObject -> node.optJSONArray("items")?.let { extract(it) }
+                listOf(
+                    "everyoneSearch", "suggestions", "suggestList", "wordList",
+                    "items", "list", "keywords", "hotSearch", "results",
+                    "data", "moviebox", "movielinkbd"
+                ).forEach { k ->
+                    val node = root.opt(k)
+                    when (node) {
+                        is JSONArray -> extract(node)
+                        is JSONObject -> {
+                            listOf("items", "list", "wordList", "suggestions").forEach { subKey ->
+                                node.optJSONArray(subKey)?.let { extract(it) }
+                            }
                         }
                     }
+                }
             }
         }
-        return out.distinct().take(15)
+        return out.distinctBy { it.lowercase() }.take(15)
     }
 
     fun parseFilterOptions(jsonString: String, safeMode: Boolean): FilterOptions {
@@ -1196,7 +1210,10 @@ object CinePulseJsonParser {
 
         val inferredCurrentDubLabel = inferDubLabel(parsedItem.title, parsedItem.languageBadge)
         val normalizedDubs = buildList {
-            val deduped = parsedDubs.distinctBy {
+            val sanitized = parsedDubs.map { opt ->
+                opt.copy(label = sanitizeDubLabel(opt.label))
+            }
+            val deduped = sanitized.distinctBy {
                 if (it.subjectId.isNotBlank()) "id:${it.subjectId}" else "lbl:${it.label.lowercase()}"
             }
             if (deduped.isEmpty()) {
@@ -1213,7 +1230,7 @@ object CinePulseJsonParser {
                 if (!hasCurrentMatch) {
                     val labelMatchIdx = deduped.indexOfFirst {
                         it.label.equals(inferredCurrentDubLabel, ignoreCase = true) ||
-                            (inferredCurrentDubLabel != "Original Audio" &&
+                            (!inferredCurrentDubLabel.equals("Original audio", ignoreCase = true) &&
                                 it.label.contains(inferredCurrentDubLabel.removeSuffix(" dub"), ignoreCase = true))
                     }
                     if (labelMatchIdx >= 0) {
@@ -1302,31 +1319,70 @@ object CinePulseJsonParser {
         )
     }
 
-    private fun inferDubLabel(title: String, languageBadge: String): String {
-        val bracketMatch = Regex("\\[([^\\]]+)]").find(title)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        val hint = bracketMatch.ifBlank { languageBadge.trim() }
-        val lower = hint.lowercase()
-        return when {
-            lower.isBlank() -> "Original Audio"
-            lower.contains("original") -> "Original Audio"
-            lower.contains("dual") -> "Dual Audio"
-            lower.contains("hindi") -> "Hindi dub"
-            lower.contains("bengali") || lower.contains("bangla") -> "Bengali dub"
-            lower.contains("tamil") -> "Tamil dub"
-            lower.contains("telugu") -> "Telugu dub"
-            lower.contains("urdu") -> "Urdu dub"
-            lower.contains("punjabi") -> "Punjabi dub"
-            lower.contains("malayalam") -> "Malayalam dub"
-            lower.contains("kannada") -> "Kannada dub"
-            lower.contains("marathi") -> "Marathi dub"
-            lower.contains("english") -> "English dub"
-            lower.contains("arabic") -> "Arabic dub"
-            lower.contains("indonesian") -> "Indonesian dub"
-            lower.contains("french") -> "French dub"
-            lower.contains("spanish") -> "Spanish dub"
-            lower.contains("dub") -> hint
-            else -> "$hint dub"
+    private val knownDubLanguages: List<Pair<Regex, String>> = listOf(
+        Regex("\\bhindi\\b", RegexOption.IGNORE_CASE) to "Hindi dub",
+        Regex("\\b(bengali|bangla)\\b", RegexOption.IGNORE_CASE) to "Bengali dub",
+        Regex("\\benglish\\b", RegexOption.IGNORE_CASE) to "English dub",
+        Regex("\\btamil\\b", RegexOption.IGNORE_CASE) to "Tamil dub",
+        Regex("\\btelugu\\b", RegexOption.IGNORE_CASE) to "Telugu dub",
+        Regex("\\burdu\\b", RegexOption.IGNORE_CASE) to "Urdu dub",
+        Regex("\\bpunjabi\\b", RegexOption.IGNORE_CASE) to "Punjabi dub",
+        Regex("\\bmalayalam\\b", RegexOption.IGNORE_CASE) to "Malayalam dub",
+        Regex("\\bkannada\\b", RegexOption.IGNORE_CASE) to "Kannada dub",
+        Regex("\\bmarathi\\b", RegexOption.IGNORE_CASE) to "Marathi dub",
+        Regex("\\bgujarati\\b", RegexOption.IGNORE_CASE) to "Gujarati dub",
+        Regex("\\barabic\\b", RegexOption.IGNORE_CASE) to "Arabic dub",
+        Regex("\\bindonesian\\b", RegexOption.IGNORE_CASE) to "Indonesian dub",
+        Regex("\\bjapanese\\b", RegexOption.IGNORE_CASE) to "Japanese dub",
+        Regex("\\bkorean\\b", RegexOption.IGNORE_CASE) to "Korean dub",
+        Regex("\\b(chinese|mandarin)\\b", RegexOption.IGNORE_CASE) to "Chinese dub",
+        Regex("\\bfrench\\b", RegexOption.IGNORE_CASE) to "French dub",
+        Regex("\\bspanish\\b", RegexOption.IGNORE_CASE) to "Spanish dub",
+        Regex("\\bportuguese\\b", RegexOption.IGNORE_CASE) to "Portuguese dub",
+        Regex("\\bturkish\\b", RegexOption.IGNORE_CASE) to "Turkish dub",
+        Regex("\\brussian\\b", RegexOption.IGNORE_CASE) to "Russian dub",
+        Regex("\\bthai\\b", RegexOption.IGNORE_CASE) to "Thai dub",
+        Regex("\\bvietnamese\\b", RegexOption.IGNORE_CASE) to "Vietnamese dub",
+        Regex("\\bfilipino|tagalog\\b", RegexOption.IGNORE_CASE) to "Filipino dub"
+    )
+
+    private fun matchKnownDubLanguage(candidate: String): String? {
+        val cleaned = candidate.trim()
+        if (cleaned.isBlank()) return null
+        val lower = cleaned.lowercase()
+        if (lower.contains("original")) return "Original audio"
+        if (lower.contains("dual")) return "Dual audio"
+        if (lower.contains("multi")) return "Multi audio"
+        for ((regex, label) in knownDubLanguages) {
+            if (regex.containsMatchIn(cleaned)) return label
         }
+        return null
+    }
+
+    fun sanitizeDubLabel(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return "Original audio"
+        matchKnownDubLanguage(trimmed)?.let { return it }
+        val lower = trimmed.lowercase()
+        val looksLikeEpisodeOrReleaseTag =
+            Regex("\\b(ep|episode|s\\d{1,2}|season|added|complete|completed|full|hd|cam|rip|web|bluray|1080p|720p|480p|360p|4k)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(lower) ||
+                Regex("\\d+\\s*[-–]\\s*\\d+").containsMatchIn(lower)
+        if (looksLikeEpisodeOrReleaseTag || trimmed.length > 18) {
+            return "Original audio"
+        }
+        return if (lower.endsWith("dub") || lower.endsWith("audio")) trimmed else "$trimmed dub"
+    }
+
+    fun inferDubLabel(title: String, languageBadge: String): String {
+        val bracketMatches = Regex("\\[([^\\]]+)]").findAll(title)
+            .map { it.groupValues[1].trim() }
+            .toList()
+        for (tag in bracketMatches) {
+            matchKnownDubLanguage(tag)?.let { return it }
+        }
+        matchKnownDubLanguage(languageBadge)?.let { return it }
+        return "Original audio"
     }
 
     fun parseStreams(

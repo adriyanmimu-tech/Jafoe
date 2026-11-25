@@ -686,30 +686,6 @@ internal fun CinedorPlayerControlsOverlay(
                             )
                         }
 
-                        // Quality Badge Pill (Tapping opens Smart Player Settings)
-                        val qualityBadge = selectedStream.quality.ifBlank { "HD" }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.Black.copy(alpha = 0.45f),
-                            onClick = {
-                                interactionTick++
-                                settingsDrawerOpen = true
-                            },
-                            modifier = Modifier
-                                .border(1.dp, CinedorEmerald.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                .testTag("player_quality_button")
-                        ) {
-                            Text(
-                                text = qualityBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp
-                                ),
-                                color = CinedorPink,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-
                         if (sleepRemainingSec > 0) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),

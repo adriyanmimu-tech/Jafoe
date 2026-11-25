@@ -47,11 +47,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.ui.theme.CinedorEmerald
 import com.example.ui.theme.HotBadgeRed
 import com.example.ui.theme.ObsidianCard
@@ -447,8 +451,22 @@ private fun ShortsRealistic3DOrb(
             contentAlignment = Alignment.Center
         ) {
             if (!thumbUrl.isNullOrBlank()) {
+                val context = LocalContext.current
+                val orbRequest = remember(thumbUrl) {
+                    ImageRequest.Builder(context)
+                        .data(thumbUrl)
+                        .memoryCacheKey(thumbUrl)
+                        .diskCacheKey(thumbUrl)
+                        .size(160, 160)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .allowHardware(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
                 AsyncImage(
-                    model = thumbUrl,
+                    model = orbRequest,
                     contentDescription = "Shorts",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

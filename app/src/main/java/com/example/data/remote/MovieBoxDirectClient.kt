@@ -384,13 +384,17 @@ class MovieBoxDirectClient {
 
         val parsed = homeDeferred.await()
         val hasPrimaryHome = parsed != null && (parsed.banners.isNotEmpty() || parsed.sections.isNotEmpty())
-        val secondaryWaitMs = if (hasPrimaryHome) 950L else 2400L
-        val trending = withTimeoutOrNull(secondaryWaitMs) { trendingDeferred.await() }.orEmpty()
+        // Single shared deadline instead of stacking 950 + 850 + 850ms sequentially
+        val sharedDeadlineAt = System.currentTimeMillis() + if (hasPrimaryHome) 550L else 2000L
+        fun remainingMs(minMs: Long = 80L): Long =
+            (sharedDeadlineAt - System.currentTimeMillis()).coerceAtLeast(minMs)
+
+        val trending = withTimeoutOrNull(remainingMs()) { trendingDeferred.await() }.orEmpty()
         val sports = parsed?.sportsMatches.orEmpty().ifEmpty {
-            withTimeoutOrNull(850L) { sportsDeferred.await() }.orEmpty()
+            withTimeoutOrNull(remainingMs(60L)) { sportsDeferred.await() }.orEmpty()
         }
         val upcoming = parsed?.upcomingItems.orEmpty().ifEmpty {
-            withTimeoutOrNull(850L) { upcomingDeferred.await() }.orEmpty()
+            withTimeoutOrNull(remainingMs(60L)) { upcomingDeferred.await() }.orEmpty()
         }
 
         if (parsed != null && (parsed.banners.isNotEmpty() || parsed.sections.isNotEmpty())) {
@@ -504,7 +508,8 @@ class MovieBoxDirectClient {
             path = "/wefeed-h5api-bff/subject/search-suggest",
             method = "POST",
             jsonBody = payload,
-            lang = lang
+            lang = lang,
+            requireBearer = true
         )
         return CinePulseJsonParser.parseSuggestions(body, safeMode)
     }

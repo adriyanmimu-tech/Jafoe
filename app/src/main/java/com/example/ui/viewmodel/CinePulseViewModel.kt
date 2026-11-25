@@ -37,6 +37,7 @@ import com.example.data.remote.RemoteAppConfig
 import com.example.data.remote.RemoteConfigRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +48,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -72,6 +75,8 @@ data class ExploreUiState(
     val query: String = "",
     val hasSubmittedSearch: Boolean = false,
     val suggestions: List<String> = emptyList(),
+    val suggestedMovies: List<MediaItem> = emptyList(),
+    val isSuggestLoading: Boolean = false,
     val hotSearches: List<String> = emptyList(),
     val categories: List<CategoryChip> = emptyList(),
     val selectedCategoryGroup: String = "All",
@@ -392,12 +397,27 @@ class CinePulseViewModel(
     fun loadHome(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             val prefs = preferences.value
-            _homeState.update {
-                it.copy(
-                    feedState = UiState.Loading,
-                    subTabMovies = emptyList(),
-                    subTabSeries = emptyList()
-                )
+            val cachedFeed = if (!forceRefresh) {
+                runCatching { apiClient.getCachedHome(prefs.source, prefs.language, prefs.safeMode) }.getOrNull()
+            } else {
+                null
+            }
+            if (cachedFeed != null) {
+                _homeState.update {
+                    it.copy(
+                        feedState = UiState.Success(cachedFeed),
+                        subTabMovies = emptyList(),
+                        subTabSeries = emptyList()
+                    )
+                }
+            } else {
+                _homeState.update {
+                    it.copy(
+                        feedState = UiState.Loading,
+                        subTabMovies = emptyList(),
+                        subTabSeries = emptyList()
+                    )
+                }
             }
             try {
                 val updatesJob = launch {
@@ -418,12 +438,16 @@ class CinePulseViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CinePulseApiException) {
-                _homeState.update {
-                    it.copy(feedState = UiState.Error(e.message ?: "API error", e.isAuthMissing))
+                if (cachedFeed == null) {
+                    _homeState.update {
+                        it.copy(feedState = UiState.Error(e.message ?: "API error", e.isAuthMissing))
+                    }
                 }
             } catch (e: Exception) {
-                _homeState.update {
-                    it.copy(feedState = UiState.Error(e.localizedMessage ?: "Failed to load home feed"))
+                if (cachedFeed == null) {
+                    _homeState.update {
+                        it.copy(feedState = UiState.Error(e.localizedMessage ?: "Failed to load home feed"))
+                    }
                 }
             }
         }
@@ -622,6 +646,8 @@ class CinePulseViewModel(
                 query = "",
                 hasSubmittedSearch = false,
                 suggestions = emptyList(),
+                suggestedMovies = emptyList(),
+                isSuggestLoading = false,
                 selectedPlatform = null,
                 selectedCategoryChip = null,
                 customSectionActive = false,
@@ -633,25 +659,141 @@ class CinePulseViewModel(
         }
     }
 
+    private fun localMediaCatalogPool(): List<MediaItem> {
+        val homeFeed = (_homeState.value.feedState as? UiState.Success)?.data
+        val fromHome = if (homeFeed != null) {
+            homeFeed.banners + homeFeed.trendingItems + homeFeed.sections.flatMap { it.items } + homeFeed.upcomingItems
+        } else {
+            emptyList()
+        }
+        val fromCharts = _exploreState.value.rankedCharts.values.flatten()
+        val fromUpdates = _homeState.value.updates24h
+        return (fromHome + fromCharts + fromUpdates)
+            .filter { it.title.isNotBlank() }
+            .distinctBy { "${it.source.lowercase()}:${it.id.ifBlank { it.title.lowercase() }}" }
+    }
+
+    private fun rankMediaSuggestions(items: List<MediaItem>, query: String): List<MediaItem> {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return emptyList()
+        val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+        return items
+            .filter { item ->
+                val t = item.title.lowercase()
+                t.contains(q) || (tokens.size > 1 && tokens.all { t.contains(it) })
+            }
+            .distinctBy { it.title.lowercase().trim() }
+            .sortedWith(
+                compareByDescending<MediaItem> { it.title.lowercase().startsWith(q) }
+                    .thenByDescending { it.title.lowercase().contains(" $q") }
+                    .thenByDescending { it.posterUrl.isNotBlank() }
+                    .thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+            )
+            .take(6)
+    }
+
+    private fun rankNameSuggestions(names: List<String>, query: String): List<String> {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return emptyList()
+        return names
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .sortedWith(
+                compareByDescending<String> { it.lowercase().startsWith(q) }
+                    .thenByDescending { it.lowercase().contains(q) }
+                    .thenBy { it.length }
+            )
+            .take(8)
+    }
+
     fun onSearchQueryChanged(newQuery: String) {
+        val trimmed = newQuery.trim()
+        suggestJob?.cancel()
+
+        if (trimmed.isEmpty()) {
+            _exploreState.update {
+                it.copy(
+                    query = newQuery,
+                    hasSubmittedSearch = false,
+                    suggestions = emptyList(),
+                    suggestedMovies = emptyList(),
+                    isSuggestLoading = false
+                )
+            }
+            return
+        }
+
+        // Compute instant 0ms local movie + name suggestions while typing
+        val localPool = localMediaCatalogPool()
+        val localMovies = rankMediaSuggestions(localPool, trimmed)
+        val localNames = rankNameSuggestions(
+            (localMovies.map { it.title } +
+                _exploreState.value.hotSearches.filter { it.contains(trimmed, ignoreCase = true) } +
+                preferences.value.recentSearches.filter { it.contains(trimmed, ignoreCase = true) }),
+            trimmed
+        )
+
         _exploreState.update {
             it.copy(
                 query = newQuery,
-                hasSubmittedSearch = if (newQuery.isBlank()) false else it.hasSubmittedSearch
+                hasSubmittedSearch = false,
+                suggestions = localNames,
+                suggestedMovies = localMovies,
+                isSuggestLoading = trimmed.length >= 2
             )
         }
-        suggestJob?.cancel()
-        if (newQuery.trim().length < 2) {
-            _exploreState.update { it.copy(suggestions = emptyList()) }
-            return
-        }
+
+        if (trimmed.length < 2) return
+
         suggestJob = viewModelScope.launch {
-            delay(280)
+            delay(200)
             val prefs = preferences.value
-            val suggestions = runCatching {
-                apiClient.suggest(newQuery.trim(), prefs.source, prefs.safeMode, prefs.language.code)
-            }.getOrDefault(emptyList())
-            _exploreState.update { it.copy(suggestions = suggestions) }
+            val (remoteNames, remoteMovies) = supervisorScope {
+                val namesDef = async {
+                    withTimeoutOrNull(2200L) {
+                        runCatching {
+                            apiClient.suggest(trimmed, prefs.source, prefs.safeMode, prefs.language.code)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val moviesDef = async {
+                    withTimeoutOrNull(2500L) {
+                        runCatching {
+                            apiClient.search(trimmed, 1, prefs.source, prefs.safeMode, prefs.language.code)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                namesDef.await() to moviesDef.await()
+            }
+
+            // Ensure user hasn't already changed or submitted the query
+            if (_exploreState.value.query.trim() != trimmed || _exploreState.value.hasSubmittedSearch) {
+                return@launch
+            }
+
+            val mergedMovies = (remoteMovies + localMovies)
+                .filter { it.title.isNotBlank() }
+                .distinctBy { it.title.lowercase().trim() }
+                .sortedWith(
+                    compareByDescending<MediaItem> { it.title.lowercase().startsWith(trimmed.lowercase()) }
+                        .thenByDescending { it.title.lowercase().contains(trimmed.lowercase()) }
+                        .thenByDescending { it.posterUrl.isNotBlank() }
+                )
+                .take(6)
+
+            val mergedNames = rankNameSuggestions(
+                remoteNames + mergedMovies.map { it.title } + localNames,
+                trimmed
+            )
+
+            _exploreState.update {
+                it.copy(
+                    suggestions = mergedNames,
+                    suggestedMovies = mergedMovies,
+                    isSuggestLoading = false
+                )
+            }
         }
     }
 
@@ -690,11 +832,14 @@ class CinePulseViewModel(
             )
             return
         }
+        suggestJob?.cancel()
         _exploreState.update {
             it.copy(
                 query = q,
                 hasSubmittedSearch = true,
                 suggestions = emptyList(),
+                suggestedMovies = emptyList(),
+                isSuggestLoading = false,
                 selectedPlatform = null,
                 selectedCategoryChip = null,
                 customSectionActive = false,
@@ -730,11 +875,14 @@ class CinePulseViewModel(
     }
 
     fun selectPlatform(platformKey: String?, platformLabel: String) {
+        suggestJob?.cancel()
         _exploreState.update {
             it.copy(
                 query = "",
                 hasSubmittedSearch = false,
                 suggestions = emptyList(),
+                suggestedMovies = emptyList(),
+                isSuggestLoading = false,
                 selectedPlatform = platformKey,
                 selectedCategoryChip = null,
                 customSectionActive = false,
@@ -780,11 +928,14 @@ class CinePulseViewModel(
             resetExploreToHub()
             return
         }
+        suggestJob?.cancel()
         _exploreState.update {
             it.copy(
                 query = "",
                 hasSubmittedSearch = false,
                 suggestions = emptyList(),
+                suggestedMovies = emptyList(),
+                isSuggestLoading = false,
                 selectedPlatform = null,
                 selectedCategoryChip = chip,
                 customSectionActive = false,

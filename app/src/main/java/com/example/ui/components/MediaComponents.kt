@@ -115,26 +115,26 @@ fun HeroBannerCarousel(
     val context = LocalContext.current
     val currentItem = banners[pagerState.currentPage.coerceIn(0, banners.lastIndex)]
 
-    // Pre-warm the next 2 hero banners into Coil memory + disk cache for instant 0ms slide transitions
+    // Pre-warm the next 1 hero banner into Coil memory + disk cache without competing with shelf posters
     LaunchedEffect(pagerState.currentPage, banners) {
         if (banners.size > 1) {
             val loader = Coil.imageLoader(context)
-            listOf(1, 2).forEach { offset ->
-                val nextBanner = banners[(pagerState.currentPage + offset) % banners.size]
-                val nextUrl = nextBanner.backdropUrl.ifBlank { nextBanner.posterUrl }.trim()
-                if (nextUrl.isNotBlank()) {
-                    loader.enqueue(
-                        ImageRequest.Builder(context)
-                            .data(nextUrl)
-                            .size(1080, 640)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(false)
-                            .allowHardware(true)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .build()
-                    )
-                }
+            val nextBanner = banners[(pagerState.currentPage + 1) % banners.size]
+            val nextUrl = nextBanner.backdropUrl.ifBlank { nextBanner.posterUrl }.trim()
+            if (nextUrl.isNotBlank()) {
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(nextUrl)
+                        .memoryCacheKey(nextUrl)
+                        .diskCacheKey(nextUrl)
+                        .size(840, 480)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .allowHardware(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                )
             }
         }
     }
@@ -144,13 +144,13 @@ fun HeroBannerCarousel(
             .fillMaxWidth()
             .height(352.dp)
     ) {
-        // Full-bleed HD Hero Artwork synced with active card (32-bit ARGB_8888 + fast hardware decode)
+        // Full-bleed HD Hero Artwork synced with active card (fast decode + shared cache key)
         CinedorPosterImage(
             primaryUrl = currentItem.backdropUrl,
             fallbackUrl = currentItem.posterUrl,
             title = currentItem.title,
-            targetWidthPx = 1080,
-            targetHeightPx = 640,
+            targetWidthPx = 840,
+            targetHeightPx = 480,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
@@ -174,6 +174,31 @@ fun HeroBannerCarousel(
                     )
                 )
         )
+
+        // Subtle pagination indicator dots right above the floating hero card
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 92.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val dotCount = banners.size.coerceAtMost(8)
+                val activeDot = pagerState.currentPage % dotCount
+                repeat(dotCount) { idx ->
+                    val isActive = idx == activeDot
+                    Box(
+                        modifier = Modifier
+                            .size(width = if (isActive) 16.dp else 5.dp, height = 5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isActive) CinedorMagenta else Color.White.copy(alpha = 0.38f)
+                            )
+                    )
+                }
+            }
+        }
 
         // Overlapping MovieBox Floating Mini-Poster Card Carousel (peeking next card on the right!)
         HorizontalPager(
@@ -363,18 +388,20 @@ fun CinedorPosterImage(
     }
 
     val activeUrl = if (useFallback && resolvedFallback.isNotBlank()) resolvedFallback else initialUrl
-    val useFastRgb565 = targetWidthPx <= 420
+    val useFastRgb565 = targetWidthPx <= 860
 
     val request = remember(activeUrl, targetWidthPx, targetHeightPx, useFastRgb565) {
         ImageRequest.Builder(context)
             .data(activeUrl)
+            .memoryCacheKey(activeUrl)
+            .diskCacheKey(activeUrl)
             .size(targetWidthPx, targetHeightPx)
             .precision(Precision.INEXACT)
             .allowRgb565(useFastRgb565)
             .allowHardware(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-            .crossfade(80)
+            .crossfade(70)
             .build()
     }
 
@@ -386,6 +413,9 @@ fun CinedorPosterImage(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            if (imageState is AsyncImagePainter.State.Loading || imageState is AsyncImagePainter.State.Empty) {
+                PosterLoadingShimmer(modifier = Modifier.fillMaxSize())
+            }
             AsyncImage(
                 model = request,
                 contentDescription = title,
@@ -502,24 +532,26 @@ fun PosterCard(
                     primaryUrl = item.posterUrl,
                     fallbackUrl = item.backdropUrl,
                     title = item.title,
-                    targetWidthPx = 360,
-                    targetHeightPx = 540,
+                    targetWidthPx = 260,
+                    targetHeightPx = 380,
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Top-right dark translucent language/quality badge
-                val badgeText = item.languageBadge.ifBlank { item.qualityBadge }
+                // Top-right clean dark translucent language/quality badge (never truncated mid-bracket!)
+                val badgeText = remember(item.languageBadge, item.qualityBadge) {
+                    formatShortPosterBadge(item.languageBadge.ifBlank { item.qualityBadge })
+                }
                 if (badgeText.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(5.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .background(Color.Black.copy(alpha = 0.68f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = badgeText.take(10),
+                            text = badgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 10.sp
@@ -567,18 +599,52 @@ fun PosterCard(
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 12.sp
                 ),
-                color = Color(0xFFDCE0E8),
+                color = Color(0xFFE2E6EE),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ObsidianCard)
-                    .padding(horizontal = 7.dp, vertical = 8.dp)
+                    .padding(horizontal = 7.dp, vertical = 7.dp)
             )
         }
+    }
+}
+
+internal fun formatShortPosterBadge(raw: String): String {
+    val cleaned = raw.trim()
+    if (cleaned.isBlank()) return ""
+    val lower = cleaned.lowercase()
+    return when {
+        lower.contains("hindi") && (lower.contains("multi") || lower.contains("dual")) -> "Hindi+"
+        lower.contains("multi") -> "Multi"
+        lower.contains("dual") -> "Dual"
+        lower.contains("bangla") || lower.contains("bengali") -> "Bangla"
+        lower.contains("hindi") -> "Hindi"
+        lower.contains("english") -> "English"
+        lower.contains("tamil") -> "Tamil"
+        lower.contains("telugu") -> "Telugu"
+        lower.contains("urdu") -> "Urdu"
+        lower.contains("punjabi") -> "Punjabi"
+        lower.contains("korean") -> "Korean"
+        lower.contains("japanese") -> "Japanese"
+        lower.contains("arabic") -> "Arabic"
+        lower.contains("turkish") -> "Turkish"
+        lower.contains("chinese") -> "Chinese"
+        lower.contains("indonesian") -> "Indo"
+        lower.contains("4k") || lower.contains("2160") -> "4K"
+        lower.contains("1080") -> "1080p"
+        lower.contains("720") -> "720p"
+        lower.contains("hd") -> "HD"
+        else -> cleaned
+            .substringBefore("[")
+            .substringBefore("(")
+            .substringBefore("|")
+            .trim()
+            .take(8)
     }
 }
 
@@ -904,6 +970,7 @@ fun CategoryBannerChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Box(
         modifier = modifier
             .height(46.dp)
@@ -912,8 +979,21 @@ fun CategoryBannerChip(
             .clickable(onClick = onClick)
     ) {
         if (!previewImageUrl.isNullOrBlank()) {
+            val chipRequest = remember(previewImageUrl) {
+                ImageRequest.Builder(context)
+                    .data(previewImageUrl)
+                    .memoryCacheKey(previewImageUrl)
+                    .diskCacheKey(previewImageUrl)
+                    .size(240, 120)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .allowHardware(true)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
             AsyncImage(
-                model = previewImageUrl,
+                model = chipRequest,
                 contentDescription = label,
                 contentScale = ContentScale.Crop,
                 alpha = 0.35f,

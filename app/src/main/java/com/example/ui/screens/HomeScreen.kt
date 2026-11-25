@@ -166,19 +166,21 @@ fun HomeScreen(
     val context = LocalContext.current
     val successFeed = (homeState.feedState as? UiState.Success)?.data
 
-    // Immediately warm Coil memory + disk cache for hero banners & top shelves as soon as feed arrives
+    // Immediately warm Coil memory + disk cache for hero #0 & first visible posters with matching cache keys
     LaunchedEffect(successFeed) {
         val feed = successFeed ?: return@LaunchedEffect
         val loader = Coil.imageLoader(context)
-        feed.banners.take(4).forEach { banner ->
-            val heroUrl = banner.backdropUrl.ifBlank { banner.posterUrl }.trim()
+        feed.banners.firstOrNull()?.let { firstBanner ->
+            val heroUrl = firstBanner.backdropUrl.ifBlank { firstBanner.posterUrl }.trim()
             if (heroUrl.isNotBlank()) {
                 loader.enqueue(
                     ImageRequest.Builder(context)
                         .data(heroUrl)
-                        .size(1080, 640)
+                        .memoryCacheKey(heroUrl)
+                        .diskCacheKey(heroUrl)
+                        .size(840, 480)
                         .precision(Precision.INEXACT)
-                        .allowRgb565(false)
+                        .allowRgb565(true)
                         .allowHardware(true)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -186,16 +188,18 @@ fun HomeScreen(
                 )
             }
         }
-        val firstVisiblePosters = (feed.trendingItems.take(6) + feed.sections.take(2).flatMap { it.items.take(6) })
+        val firstVisiblePosters = (feed.trendingItems.take(6) + feed.sections.take(2).flatMap { it.items.take(5) })
             .distinctBy { it.posterUrl }
-            .take(12)
+            .take(10)
         firstVisiblePosters.forEach { posterItem ->
             val url = posterItem.posterUrl.ifBlank { posterItem.backdropUrl }.trim()
             if (url.isNotBlank()) {
                 loader.enqueue(
                     ImageRequest.Builder(context)
                         .data(url)
-                        .size(360, 540)
+                        .memoryCacheKey(url)
+                        .diskCacheKey(url)
+                        .size(260, 380)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .allowHardware(true)
@@ -807,8 +811,12 @@ fun HomeScreen(
 
                 // MovieBox Rounded Search Pill with Rotating Trending Title + Cinedor Gradient "Search"
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF2A2D36).copy(alpha = if (isScrolled) 0.96f else 0.72f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF1F222B).copy(alpha = if (isScrolled) 0.97f else 0.78f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        width = 0.8.dp,
+                        color = Color.White.copy(alpha = if (isScrolled) 0.12f else 0.18f)
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
@@ -861,34 +869,52 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Row 2: MovieBox Horizontal Text-Only Category Tabs (Trending bold white!)
+            // Row 2: Clean Horizontal Category Tabs with subtle emerald active underline
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(MovieBoxTopTabs) { (tabKey, displayLabel) ->
                     val selected = homeState.selectedTab == tabKey
-                    Text(
-                        text = displayLabel,
-                        style = if (selected) {
-                            MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
-                            )
-                        } else {
-                            MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 15.sp
-                            )
-                        },
-                        color = if (selected) Color.White else Color(0xFFB5BAC6),
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelectTab(tabKey) }
-                            .padding(vertical = 4.dp)
+                            .padding(top = 3.dp, bottom = 2.dp)
                             .testTag("home_tab_${tabKey.lowercase().replace(" ", "_")}")
-                    )
+                    ) {
+                        Text(
+                            text = displayLabel,
+                            style = if (selected) {
+                                MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.5.sp
+                                )
+                            } else {
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp
+                                )
+                            },
+                            color = if (selected) Color.White else Color(0xFFB5BAC6)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 22.dp else 0.dp)
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        Brush.horizontalGradient(CinedorGradientColors)
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                    }
+                                )
+                        )
+                    }
                 }
             }
         }

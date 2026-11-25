@@ -96,7 +96,8 @@ jobs:
             printf 'CINEPULSE_API_KEY=%s\n' "$CINEPULSE_API_KEY" > .env
             echo "Configured CINEPULSE_API_KEY from GitHub Secrets."
           else
-            echo "CINEPULSE_API_KEY secret not set; falling back to .env.example (Dual-Site Direct mode active)."
+            printf 'CINEPULSE_API_KEY=YOUR_CINEPULSE_API_KEY\n' > .env
+            echo "CINEPULSE_API_KEY secret not set; using Dual-Site Direct mode."
           fi
 
       - name: Build Release APK (R8 Minified & Shrunk)

@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -46,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +72,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +94,7 @@ import com.example.ui.components.PosterCard
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.ShimmerPosterRow
 import com.example.ui.theme.CinemaGold
+import com.example.ui.theme.CinedorEmerald
 import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.CinedorMagenta
@@ -365,42 +371,175 @@ fun ExploreScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 112.dp)
         ) {
-            // Live autocomplete suggestions dropdown
-            if (state.suggestions.isNotEmpty() && !state.hasSubmittedSearch) {
+            // Live autocomplete dropdown: matching Movies & Series + highlighted Title Suggestions
+            val showLiveSuggestions = state.query.isNotBlank() && !state.hasSubmittedSearch &&
+                (state.suggestedMovies.isNotEmpty() || state.suggestions.isNotEmpty() || state.isSuggestLoading)
+            if (showLiveSuggestions) {
                 item(key = "search_suggestions") {
+                    val trimmedQ = state.query.trim()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = ObsidianCard,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 4.dp)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                            .border(1.dp, ObsidianBorder.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                            .testTag("explore_live_suggestions")
                     ) {
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            state.suggestions.take(7).forEach { suggestion ->
+                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                            // 1. Direct Movie & Series Suggestions (poster + metadata, tap to open directly)
+                            if (state.suggestedMovies.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            onExecuteSearch(suggestion)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = TextMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = suggestion,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "Movies & Series",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        color = TextSecondary
+                                    )
+                                    if (state.isSuggestLoading) {
+                                        CircularProgressIndicator(
+                                            color = CinedorEmerald,
+                                            strokeWidth = 1.6.dp,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                                state.suggestedMovies.take(5).forEachIndexed { idx, movie ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                focusManager.clearFocus()
+                                                onOpenMedia(movie)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CinedorPosterImage(
+                                            primaryUrl = movie.posterUrl,
+                                            fallbackUrl = movie.backdropUrl,
+                                            title = movie.title,
+                                            targetWidthPx = 120,
+                                            targetHeightPx = 170,
+                                            showTitleOnError = false,
+                                            modifier = Modifier
+                                                .size(width = 40.dp, height = 56.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = highlightSearchMatch(movie.title, trimmedQ),
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 14.sp
+                                                ),
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            val metaText = buildList {
+                                                add(movie.mediaType.label)
+                                                if (movie.year.isNotBlank()) add(movie.year)
+                                                if (movie.rating.isNotBlank()) add("★ ${movie.rating}")
+                                                val lang = com.example.ui.components.formatShortPosterBadge(movie.languageBadge)
+                                                if (lang.isNotBlank()) add(lang)
+                                            }.joinToString(" • ")
+                                            Text(
+                                                text = metaText,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                                color = TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = "Open ${movie.title}",
+                                            tint = TextMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    if (idx < state.suggestedMovies.take(5).lastIndex) {
+                                        HorizontalDivider(
+                                            color = ObsidianBorder.copy(alpha = 0.35f),
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 2. Movie Name / Keyword Autocomplete Suggestions (tap to run search)
+                            val movieTitleSet = remember(state.suggestedMovies) {
+                                state.suggestedMovies.take(5).map { it.title.lowercase().trim() }.toSet()
+                            }
+                            val nameSuggestions = remember(state.suggestions, movieTitleSet) {
+                                val distinctNames = state.suggestions.filterNot { it.lowercase().trim() in movieTitleSet }
+                                if (distinctNames.isNotEmpty()) distinctNames.take(6) else state.suggestions.take(5)
+                            }
+                            if (nameSuggestions.isNotEmpty()) {
+                                if (state.suggestedMovies.isNotEmpty()) {
+                                    HorizontalDivider(
+                                        color = ObsidianBorder.copy(alpha = 0.65f),
+                                        thickness = 0.7.dp,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                                nameSuggestions.forEach { suggestion ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                focusManager.clearFocus()
+                                                onExecuteSearch(suggestion)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = CinedorEmerald.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = highlightSearchMatch(suggestion, trimmedQ),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            } else if (state.isSuggestLoading && state.suggestedMovies.isEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = CinedorEmerald,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Finding movies for \"$trimmedQ\"...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
                                     )
                                 }
                             }
@@ -1258,4 +1397,22 @@ private fun RankedChartItemRow(
             }
         }
     }
+}
+
+private fun highlightSearchMatch(text: String, query: String) = buildAnnotatedString {
+    val cleanQuery = query.trim()
+    if (cleanQuery.isBlank()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    val idx = text.indexOf(cleanQuery, ignoreCase = true)
+    if (idx < 0) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    append(text.substring(0, idx))
+    withStyle(SpanStyle(color = CinedorEmerald, fontWeight = FontWeight.Bold)) {
+        append(text.substring(idx, idx + cleanQuery.length))
+    }
+    append(text.substring(idx + cleanQuery.length))
 }

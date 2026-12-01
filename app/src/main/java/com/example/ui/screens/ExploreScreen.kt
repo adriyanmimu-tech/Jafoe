@@ -1082,18 +1082,12 @@ fun ExploreScreen(
 
                     is UiState.Success -> {
                         val allList = itemsState.data
-                        val mbCount = remember(allList) {
-                            allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
-                        }
-                        val mlbdCount = remember(allList) {
-                            allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
-                        }
-                        val filteredList = remember(allList, state.resultSourceFilter) {
-                            when (state.resultSourceFilter) {
-                                ContentSource.ALL -> allList
-                                ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
-                                ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
-                            }
+                        val mbCount = allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
+                        val mlbdCount = allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
+                        val filteredList = when (state.resultSourceFilter) {
+                            ContentSource.ALL -> allList
+                            ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
+                            ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
                         }
 
                         if (allList.isNotEmpty()) {

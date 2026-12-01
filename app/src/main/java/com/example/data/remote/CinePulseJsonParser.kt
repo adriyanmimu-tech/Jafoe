@@ -672,7 +672,7 @@ object CinePulseJsonParser {
             for (i in 0 until arr.length()) {
                 val rawObj = arr.optJSONObject(i) ?: continue
                 val obj = rawObj.optJSONObject("subject") ?: rawObj
-                val title = obj.firstNonBlank("title", "name", "subjectTitle").ifBlank { "CineDrop Reel" }
+                val title = obj.firstNonBlank("title", "name", "subjectTitle").ifBlank { "CineNova Reel" }
                 val rawVideoUrl = obj.firstNonBlank(
                     "proxyUrl", "videoUrl", "playUrl", "streamUrl", "mp4", "url", "video", "trailerUrl", "mediaUrl"
                 ).ifBlank {
@@ -1648,7 +1648,7 @@ object CinePulseJsonParser {
                 val author = userObj?.firstNonBlank("nickname", "nickName", "name", "username", "userName")
                     ?.ifBlank { null }
                     ?: obj.firstNonBlank("nickname", "nickName", "author", "authorName", "username", "userName")
-                        .ifBlank { "CineDrop Viewer" }
+                        .ifBlank { "CineNova Viewer" }
                 val avatar = userObj?.extractImageUrl("avatar", "avatarUrl", "headUrl", "photo", "icon")
                     ?.ifBlank { null }
                     ?: obj.extractImageUrl("avatar", "avatarUrl", "headUrl")

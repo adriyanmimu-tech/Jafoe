@@ -7,8 +7,8 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * Lightweight Material Rounded vector icons bundled directly to avoid pulling in the
- * ~16 MB `material-icons-extended` dependency while keeping crisp official Material geometry.
+ * Lightweight Material Rounded vector icons bundled directly to keep APK size minimal
+ * (~15 MB saved vs material-icons-extended) with crisp consistent geometry.
  */
 object CinedorIcons {
     private fun icon(
@@ -25,7 +25,7 @@ object CinedorIcons {
     ).apply {
         addPath(
             pathData = addPathNodes(pathData),
-            fill = SolidColor(Color.Black)
+            fill = SolidColor(Color.White)
         )
     }.build()
 
@@ -264,7 +264,14 @@ object CinedorIcons {
     val Pause: ImageVector by lazy {
         icon(
             "Pause",
-            "M6 19h4V5H6v14zm8-14v14h4V5h-4z"
+            "M8 19c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2v10c0 1.1.9 2 2 2zm6-12v10c0 1.1.9 2 2 2s2-.9 2-2V7c0-1.1-.9-2-2-2s-2 .9-2 2z"
+        )
+    }
+
+    val PictureInPicture: ImageVector by lazy {
+        icon(
+            "PictureInPicture",
+            "M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"
         )
     }
 
@@ -318,13 +325,6 @@ object CinedorIcons {
         )
     }
 
-    val Storage: ImageVector by lazy {
-        icon(
-            "Storage",
-            "M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z"
-        )
-    }
-
     val SystemUpdate: ImageVector by lazy {
         icon(
             "SystemUpdate",
@@ -336,13 +336,6 @@ object CinedorIcons {
         icon(
             "Tune",
             "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"
-        )
-    }
-
-    val VerifiedUser: ImageVector by lazy {
-        icon(
-            "VerifiedUser",
-            "M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"
         )
     }
 
@@ -372,6 +365,14 @@ object CinedorIcons {
         icon(
             "VolumeUp",
             "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+            autoMirror = true
+        )
+    }
+
+    val VolumeDown: ImageVector by lazy {
+        icon(
+            "VolumeDown",
+            "M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z",
             autoMirror = true
         )
     }
@@ -418,14 +419,6 @@ object CinedorIcons {
         )
     }
 
-    val VolumeDown: ImageVector by lazy {
-        icon(
-            "VolumeDown",
-            "M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z",
-            autoMirror = true
-        )
-    }
-
     val Bedtime: ImageVector by lazy {
         icon(
             "Bedtime",
@@ -446,6 +439,13 @@ object CinedorIcons {
             "FastForward",
             "M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z",
             autoMirror = true
+        )
+    }
+
+    val Wifi: ImageVector by lazy {
+        icon(
+            "Wifi",
+            "M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"
         )
     }
 }

@@ -1,11 +1,22 @@
 package com.example
 
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,11 +69,7 @@ import com.example.data.model.MediaItem
 import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.MovieBoxDirectClient
 import com.example.data.remote.RemoteConfigRepository
-import okhttp3.ConnectionPool
-import okhttp3.Dispatcher
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import java.util.concurrent.TimeUnit
+import com.example.ui.components.CineNovaLaunchSplash
 import com.example.ui.components.CinedorNavDestination
 import com.example.ui.components.CinedorPremium3DNavBar
 import com.example.ui.components.MaintenanceOverlayScreen
@@ -74,8 +82,9 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryProfileScreen
 import com.example.ui.screens.ReelsScreen
 import com.example.ui.theme.CinePulseTheme
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaPeach
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
@@ -83,8 +92,16 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.viewmodel.CinePulseViewModel
 import com.example.ui.viewmodel.UiState
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
+    private var isInPipModeState by mutableStateOf(false)
+    private var canAutoEnterPip: Boolean = false
+
     companion object {
         @Volatile
         private var sharedImageLoader: ImageLoader? = null
@@ -157,10 +174,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun tryEnterPipMode(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return runCatching {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }.getOrDefault(false)
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (canAutoEnterPip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPipModeState) {
+            tryEnterPipMode()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Reuse singleton high-concurrency Coil ImageLoader across activity recreations
         val loader = getOrCreateImageLoader(applicationContext)
         Coil.setImageLoader(loader)
 
@@ -170,27 +211,37 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             CinePulseTheme {
-                CinedorMainShell()
+                CinedorMainShell(
+                    isInPipMode = isInPipModeState,
+                    onCanAutoPipChanged = { canAutoEnterPip = it },
+                    onEnterPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        { tryEnterPipMode() }
+                    } else null
+                )
             }
         }
     }
 }
 
 private enum class CinedorTab(
-    val label: String,
+    val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val tag: String
 ) {
-    HOME("Home", Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-    EXPLORE("Explore", CinedorIcons.Explore, CinedorIcons.ExploreOutlined, "nav_explore"),
-    REELS("Shorts", CinedorIcons.PlayCircle, CinedorIcons.PlayCircleOutlined, "nav_reels"),
-    DOWNLOADS("Downloads", CinedorIcons.DownloadForOffline, CinedorIcons.DownloadForOfflineOutlined, "nav_downloads"),
-    ME("Me", Icons.Rounded.Person, Icons.Outlined.Person, "nav_me")
+    HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+    EXPLORE(R.string.nav_explore, CinedorIcons.Explore, CinedorIcons.ExploreOutlined, "nav_explore"),
+    REELS(R.string.nav_reels, CinedorIcons.PlayCircle, CinedorIcons.PlayCircleOutlined, "nav_reels"),
+    DOWNLOADS(R.string.nav_downloads, CinedorIcons.DownloadForOffline, CinedorIcons.DownloadForOfflineOutlined, "nav_downloads"),
+    ME(R.string.nav_me, Icons.Rounded.Person, Icons.Outlined.Person, "nav_me")
 }
 
 @Composable
-fun CinedorMainShell() {
+fun CinedorMainShell(
+    isInPipMode: Boolean = false,
+    onCanAutoPipChanged: (Boolean) -> Unit = {},
+    onEnterPip: (() -> Unit)? = null
+) {
     val viewModel: CinePulseViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -222,7 +273,6 @@ fun CinedorMainShell() {
     val apiStatus by viewModel.apiStatus.collectAsStateWithLifecycle()
     val isDualSiteActive by viewModel.isDualSiteActive.collectAsStateWithLifecycle()
     val staffState by viewModel.staffState.collectAsStateWithLifecycle()
-    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val remoteConfigState by viewModel.remoteConfigState.collectAsStateWithLifecycle()
 
     val watchlist = (watchlistState as? UiState.Success)?.data.orEmpty()
@@ -244,7 +294,6 @@ fun CinedorMainShell() {
         }
     }
 
-    // Live poster preview for the raised circular "Shorts" center button
     val shortsThumbUrl = remember(reelsState.reelsState, homeState.feedState) {
         val reelThumb = (reelsState.reelsState as? UiState.Success)?.data?.firstOrNull()?.posterUrl
         val homeThumb = (homeState.feedState as? UiState.Success)?.data?.banners?.firstOrNull()?.posterUrl
@@ -253,21 +302,23 @@ fun CinedorMainShell() {
     }
 
     var currentTab by rememberSaveable { mutableStateOf(CinedorTab.HOME) }
+    var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
     var isShortsFullScreen by remember { mutableStateOf(false) }
     var showSecretControl by remember { mutableStateOf(false) }
     var bypassMaintenanceForOffline by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(toastMessage) {
-        val msg = toastMessage
-        if (!msg.isNullOrBlank()) {
+    LaunchedEffect(viewModel) {
+        viewModel.toastEvents.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.consumeToast()
         }
     }
 
-    // Full-screen overlay when a media detail/player is active
     val selectedDetail = detailState.selectedItem
+    LaunchedEffect(selectedDetail, detailState.selectedStream) {
+        onCanAutoPipChanged(selectedDetail != null && detailState.selectedStream != null)
+    }
+
     if (selectedDetail != null) {
         val detailDocId = sanitizeLocalDocId(selectedDetail.id, selectedDetail.title)
         val inWatchlist = watchlist.any { it.id == detailDocId || it.contentId == selectedDetail.id }
@@ -283,6 +334,10 @@ fun CinedorMainShell() {
                     isInWatchlist = inWatchlist,
                     downloads = downloads,
                     staffState = staffState,
+                    subtitleScale = preferences.subtitleScale,
+                    autoPlayNextEpisode = preferences.autoPlayNextEpisode,
+                    isInPipMode = isInPipMode,
+                    onEnterPip = onEnterPip,
                     onBack = { viewModel.closeDetail() },
                     onToggleWatchlist = { viewModel.toggleWatchlist(it) },
                     onSelectEpisode = { se, ep -> viewModel.selectEpisode(se, ep) },
@@ -300,7 +355,7 @@ fun CinedorMainShell() {
                     onOpenRelated = { viewModel.openMediaDetail(it) },
                     onOpenStaff = { viewModel.openStaff(it) },
                     onCloseStaff = { viewModel.closeStaff() },
-                    onProgressUpdate = { pos, dur -> viewModel.onPlaybackProgress(pos, dur) },
+                    onProgressUpdate = { pos, dur, force -> viewModel.onPlaybackProgress(pos, dur, force) },
                     onStreamExhausted = { failed, httpCode -> viewModel.fallbackToNextStream(failed, httpCode) }
                 )
             }
@@ -308,7 +363,11 @@ fun CinedorMainShell() {
         return
     }
 
-    // Remote Maintenance Overlay (still allows offline playback & 7-tap owner control)
+    // Return cleanly to Home tab on system Back when on Explore/Shorts/Vault/Me
+    BackHandler(enabled = currentTab != CinedorTab.HOME && !(currentTab == CinedorTab.REELS && isShortsFullScreen)) {
+        currentTab = CinedorTab.HOME
+    }
+
     val remoteConfig = remoteConfigState.config
     if (remoteConfig.maintenanceMode && !bypassMaintenanceForOffline) {
         MaintenanceOverlayScreen(
@@ -370,18 +429,19 @@ fun CinedorMainShell() {
                         ) {
                             CinedorTab.entries.forEach { tab ->
                                 val selected = currentTab == tab
+                                val tabLabel = stringResource(tab.labelRes)
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { currentTab = tab },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                            contentDescription = tabLabel
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = { Text(tabLabel) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = CrimsonPrimary,
+                                        selectedIconColor = CinemaPeach,
                                         selectedTextColor = TextPrimary,
                                         indicatorColor = ObsidianCard,
                                         unselectedIconColor = TextMuted,
@@ -394,8 +454,17 @@ fun CinedorMainShell() {
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
-                        when (currentTab) {
-                            CinedorTab.HOME -> HomeScreen(
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = tween(220)) +
+                                    slideInVertically(animationSpec = tween(220)) { it / 28 })
+                                    .togetherWith(fadeOut(animationSpec = tween(150)))
+                            },
+                            label = "MainTabTransition"
+                        ) { activeTab ->
+                            when (activeTab) {
+                                CinedorTab.HOME -> HomeScreen(
                                 homeState = homeState,
                                 preferences = preferences,
                                 watchlist = watchlist,
@@ -410,7 +479,8 @@ fun CinedorMainShell() {
                                         item = entry.toMediaItem(),
                                         initialSeason = entry.season.coerceAtLeast(1),
                                         initialEpisode = entry.episode.coerceAtLeast(1),
-                                        resumeMs = entry.positionMs
+                                        resumeMs = entry.positionMs,
+                                        explicitEpisodeSelection = true
                                     )
                                 },
                                 onToggleWatchlist = { viewModel.toggleWatchlist(it) },
@@ -488,7 +558,8 @@ fun CinedorMainShell() {
                                         item = entry.toMediaItem(),
                                         initialSeason = entry.season.coerceAtLeast(1),
                                         initialEpisode = entry.episode.coerceAtLeast(1),
-                                        resumeMs = entry.positionMs
+                                        resumeMs = entry.positionMs,
+                                        explicitEpisodeSelection = true
                                     )
                                 },
                                 onRemoveHistory = { viewModel.removeHistoryItem(it) },
@@ -505,6 +576,10 @@ fun CinedorMainShell() {
                                 },
                                 onUpdateLanguage = { viewModel.updateLanguage(it) },
                                 onUpdateSafeMode = { viewModel.updateSafeMode(it) },
+                                onUpdatePreferredQuality = { viewModel.updatePreferredQuality(it) },
+                                onUpdateWifiOnlyDownloads = { viewModel.updateWifiOnlyDownloads(it) },
+                                onUpdateAutoPlayNext = { viewModel.updateAutoPlayNextEpisode(it) },
+                                onUpdateSubtitleScale = { viewModel.updateSubtitleScale(it) },
                                 supportLabel = remoteConfig.supportLabel,
                                 supportUrl = remoteConfig.supportUrl,
                                 isCheckingUpdate = remoteConfigState.isLoading,
@@ -512,11 +587,11 @@ fun CinedorMainShell() {
                                 onCheckForUpdates = { viewModel.checkForAppUpdates() },
                                 onOpenSecretControl = { showSecretControl = true }
                             )
+                            }
                         }
                     }
                 }
 
-                // Sleek Dark Cinema 5-Tab Bottom Bar with Raised Center SHORTS Orb (hidden in Full-Screen Shorts Player)
                 if (!useNavRail && !(currentTab == CinedorTab.REELS && isShortsFullScreen)) {
                     val activeDestination = when (currentTab) {
                         CinedorTab.HOME -> CinedorNavDestination.HOME
@@ -542,6 +617,12 @@ fun CinedorMainShell() {
                     )
                 }
             }
+        }
+
+        if (showLaunchSplash && !isInPipMode) {
+            CineNovaLaunchSplash(
+                onFinished = { showLaunchSplash = false }
+            )
         }
     }
 

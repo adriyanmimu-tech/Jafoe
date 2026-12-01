@@ -10,10 +10,10 @@ import androidx.compose.ui.unit.dp
 private val ColorAlphaOutline = ObsidianBorder.copy(alpha = 0.72f)
 
 private val CinePulseDarkColorScheme = darkColorScheme(
-    primary = CrimsonPrimary,
+    primary = CinemaCoral,
     onPrimary = ObsidianBackground,
-    primaryContainer = CrimsonContainer,
-    onPrimaryContainer = CinedorPink,
+    primaryContainer = CinemaTintedSurface,
+    onPrimaryContainer = CinemaPeach,
     secondary = CinemaGold,
     onSecondary = ObsidianBackground,
     secondaryContainer = CinemaGoldContainer,

@@ -67,12 +67,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.BrandSanitizer
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
-import com.example.ui.theme.CinedorEmerald
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
+import com.example.ui.theme.CinemaTintedSurface
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorTintedSurface
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
@@ -125,7 +125,7 @@ internal fun SmartTopPillMeterHud(
         label = "hud_meter_level"
     )
     val isBrightness = type == GestureHudType.BRIGHTNESS
-    val accentColor = if (isBrightness) CinemaGold else CinedorEmerald
+    val accentColor = if (isBrightness) CinemaGold else CinemaCoral
     val icon = if (isBrightness) brightnessIconFor(clamped) else volumeIconFor(clamped)
     val percentText = "${(clamped * 100f).roundToInt()}%"
     val contentDesc = if (isBrightness) "Brightness $percentText" else "Sound $percentText"
@@ -262,7 +262,7 @@ internal fun GestureSeekPreviewHud(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(
-                                if (deltaSec >= 0) CinedorEmerald.copy(alpha = 0.18f)
+                                if (deltaSec >= 0) CinemaCoral.copy(alpha = 0.18f)
                                 else CinemaGold.copy(alpha = 0.20f)
                             )
                             .padding(horizontal = 7.dp, vertical = 2.dp)
@@ -273,7 +273,7 @@ internal fun GestureSeekPreviewHud(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = if (deltaSec >= 0) CinedorEmerald else CinemaGold
+                            color = if (deltaSec >= 0) CinemaCoral else CinemaGold
                         )
                     }
                 }
@@ -295,7 +295,7 @@ internal fun GestureSeekPreviewHud(
                 val fillW = (size.width * fraction).coerceIn(0f, size.width)
                 if (fillW > 0f) {
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(CinedorGradientColors),
+                        brush = Brush.horizontalGradient(CinemaGradientColors),
                         topLeft = Offset.Zero,
                         size = Size(fillW, size.height),
                         cornerRadius = corner
@@ -324,7 +324,7 @@ internal fun SpeedBoostHoldPill(
             shape = CircleShape,
             color = Color(0xDF0B0E14),
             modifier = Modifier
-                .border(1.dp, CinedorEmerald.copy(alpha = 0.65f), CircleShape)
+                .border(1.dp, CinemaCoral.copy(alpha = 0.65f), CircleShape)
                 .testTag("player_2x_boost_pill")
         ) {
             Row(
@@ -335,7 +335,7 @@ internal fun SpeedBoostHoldPill(
                 Icon(
                     imageVector = CinedorIcons.FastForward,
                     contentDescription = "2x speed boost",
-                    tint = CinedorEmerald,
+                    tint = CinemaCoral,
                     modifier = Modifier.size(17.dp)
                 )
                 Text(
@@ -499,7 +499,7 @@ internal fun SmartPlayerSettingsDrawer(
                             Icon(
                                 imageVector = CinedorIcons.Tune,
                                 contentDescription = null,
-                                tint = CinedorEmerald,
+                                tint = CinemaCoral,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -562,8 +562,9 @@ internal fun SmartPlayerSettingsDrawer(
                                 )
                             }
                             Slider(
-                                value = brightnessLevel.coerceIn(0f, 1f),
+                                value = brightnessLevel.coerceIn(0.01f, 1f),
                                 onValueChange = onBrightnessChange,
+                                valueRange = 0.01f..1f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = CinemaGold,
                                     activeTrackColor = CinemaGold,
@@ -571,7 +572,7 @@ internal fun SmartPlayerSettingsDrawer(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(28.dp)
+                                    .height(44.dp)
                                     .testTag("player_brightness_slider")
                             )
 
@@ -587,7 +588,7 @@ internal fun SmartPlayerSettingsDrawer(
                                     Icon(
                                         imageVector = volumeIconFor(volumeLevel),
                                         contentDescription = "Volume",
-                                        tint = CinedorEmerald,
+                                        tint = CinemaCoral,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
@@ -599,20 +600,20 @@ internal fun SmartPlayerSettingsDrawer(
                                 Text(
                                     text = "${(volumeLevel * 100f).roundToInt()}%",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = CinedorEmerald
+                                    color = CinemaCoral
                                 )
                             }
                             Slider(
                                 value = volumeLevel.coerceIn(0f, 1f),
                                 onValueChange = onVolumeChange,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = CinedorEmerald,
-                                    activeTrackColor = CinedorEmerald,
+                                    thumbColor = CinemaCoral,
+                                    activeTrackColor = CinemaCoral,
                                     inactiveTrackColor = Color.White.copy(alpha = 0.18f)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(28.dp)
+                                    .height(44.dp)
                                     .testTag("player_volume_slider")
                             )
                         }
@@ -656,10 +657,10 @@ internal fun SmartPlayerSettingsDrawer(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isCurrent) CinedorTintedSurface else ObsidianCard)
+                                            .background(if (isCurrent) CinemaTintedSurface else ObsidianCard)
                                             .border(
                                                 width = 1.dp,
-                                                color = if (isCurrent) CinedorEmerald.copy(alpha = 0.65f) else ObsidianBorder,
+                                                color = if (isCurrent) CinemaCoral.copy(alpha = 0.65f) else ObsidianBorder,
                                                 shape = RoundedCornerShape(10.dp)
                                             )
                                             .clickable {
@@ -676,7 +677,7 @@ internal fun SmartPlayerSettingsDrawer(
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
                                                 ),
-                                                color = if (isCurrent) CinedorPink else TextPrimary,
+                                                color = if (isCurrent) CinemaPeach else TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -696,7 +697,7 @@ internal fun SmartPlayerSettingsDrawer(
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = "Selected stream",
-                                                tint = CinedorEmerald,
+                                                tint = CinemaCoral,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -810,7 +811,7 @@ private fun SettingsSectionHeader(
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum"
             ),
-            color = CinedorEmerald,
+            color = CinemaCoral,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -827,10 +828,10 @@ private fun SmartSettingPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) CinedorTintedSurface else ObsidianSurface)
+            .background(if (selected) CinemaTintedSurface else ObsidianSurface)
             .border(
                 width = 1.dp,
-                color = if (selected) CinedorEmerald.copy(alpha = 0.72f) else ObsidianBorder,
+                color = if (selected) CinemaCoral.copy(alpha = 0.72f) else ObsidianBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
@@ -843,7 +844,7 @@ private fun SmartSettingPill(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontFeatureSettings = "tnum"
             ),
-            color = if (selected) CinedorPink else TextSecondary,
+            color = if (selected) CinemaPeach else TextSecondary,
             maxLines = 1
         )
     }

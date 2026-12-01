@@ -171,7 +171,7 @@ class CinePulseApiClient(
                         message = when {
                             authError -> "Authentication failed (HTTP ${response.code}). Verify CINEPULSE_API_KEY in AI Studio Secrets."
                             serverDetail.isNotBlank() -> "$serverDetail (HTTP ${response.code})"
-                            else -> "CineDrop API returned HTTP ${response.code}"
+                            else -> "CineNova API returned HTTP ${response.code}"
                         },
                         isAuthMissing = authError,
                         httpCode = response.code
@@ -393,7 +393,7 @@ class CinePulseApiClient(
                         message = if (source == ContentSource.MOVIELINKBD) {
                             "Unable to reach Server 2 right now. Please tap Retry or switch server."
                         } else {
-                            "Unable to reach CineDrop servers right now. Please tap Retry."
+                            "Unable to reach CineNova servers right now. Please tap Retry."
                         },
                         httpCode = 502
                     )
@@ -1530,7 +1530,7 @@ class CinePulseApiClient(
             runCatching {
                 val (body, latency) = getJson("/api/v1/status")
                 val status = CinePulseJsonParser.parseStatus(body, latency)
-                status.copy(statusText = "CineDrop Cloud • ${status.statusText}")
+                status.copy(statusText = "CineNova Cloud • ${status.statusText}")
             }.getOrNull()
         } else {
             null

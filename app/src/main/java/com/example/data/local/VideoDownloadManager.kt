@@ -1,6 +1,8 @@
 package com.example.data.local
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Environment
 import android.os.StatFs
 import android.util.Log
@@ -16,8 +18,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.Call
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -26,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Zero-permission, Play-policy compliant offline video download manager.
  * Saves videos into app-private external Movies directory (fallback: internal filesDir),
- * supports HTTP Range resume, multi-transport CDN failover, and reactive Room progress updates.
+ * supports HTTP Range resume, multi-transport CDN failover, concurrency limiting,
+ * immediate call cancellation, and startup reconciliation for interrupted rows.
  */
 class VideoDownloadManager(
     context: Context,
@@ -35,6 +42,34 @@ class VideoDownloadManager(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val pausedIds = ConcurrentHashMap.newKeySet<String>()
+    private val concurrencySemaphore = Semaphore(permits = MAX_CONCURRENT_DOWNLOADS)
+
+    init {
+        scope.launch {
+            reconcileInterruptedDownloads()
+        }
+    }
+
+    private suspend fun reconcileInterruptedDownloads() {
+        runCatching {
+            val current = repository.observeDownloads().firstOrNull().orEmpty()
+            current.filter {
+                it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+            }.forEach { orphan ->
+                if (!activeJobs.containsKey(orphan.id)) {
+                    repository.updateDownloadProgress(
+                        id = orphan.id,
+                        downloadedBytes = orphan.downloadedBytes,
+                        totalBytes = orphan.totalBytes,
+                        status = DownloadStatus.PAUSED,
+                        errorMessage = ""
+                    )
+                }
+            }
+        }
+    }
 
     private val offlineDir: File
         get() {
@@ -51,12 +86,21 @@ class VideoDownloadManager(
         }.getOrDefault(0L)
     }
 
+    private fun isOnWifi(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     fun startDownload(
         media: MediaItem,
         stream: StreamOption,
         isMovie: Boolean,
         season: Int,
-        episode: Int
+        episode: Int,
+        wifiOnly: Boolean = false
     ): Result<String> {
         val cleanUrl = stream.url.trim()
         if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
@@ -71,11 +115,19 @@ class VideoDownloadManager(
         ) {
             return Result.failure(IllegalArgumentException("Live HLS/DASH streams cannot be saved directly. Choose an MP4 quality."))
         }
+        if (wifiOnly && !isOnWifi()) {
+            return Result.failure(IllegalStateException("Wi-Fi only downloads enabled. Connect to Wi-Fi or update Settings."))
+        }
+        val availableBytes = getAvailableDeviceBytes()
+        if (availableBytes in 1L until MIN_FREE_BYTES) {
+            return Result.failure(IllegalStateException("Not enough storage space free (${formatBytesDisplay(availableBytes)} available)."))
+        }
 
         val downloadId = buildDownloadId(media.id, media.title, isMovie, season, episode)
         val safeFileName = "${sanitizeLocalDocId(downloadId, "video")}.mp4"
         val finalFile = File(offlineDir, safeFileName)
         val referer = stream.headers["Referer"].orEmpty()
+        val chosenQuality = stream.quality.ifBlank { "HD" }.take(32)
 
         val initialRecord = DownloadedMediaItem(
             id = downloadId,
@@ -86,7 +138,7 @@ class VideoDownloadManager(
             source = media.source.ifBlank { "moviebox" }.take(32),
             season = if (isMovie) 0 else season.coerceAtLeast(1),
             episode = if (isMovie) 0 else episode.coerceAtLeast(1),
-            quality = stream.quality.ifBlank { "HD" }.take(32),
+            quality = chosenQuality,
             format = stream.format.ifBlank { "MP4" }.take(16),
             streamUrl = cleanUrl,
             refererHeader = referer,
@@ -99,25 +151,38 @@ class VideoDownloadManager(
             updatedAtMillis = System.currentTimeMillis()
         )
 
-        launchDownloadJob(initialRecord, stream.headers)
+        pausedIds.remove(downloadId)
+        launchDownloadJob(initialRecord, stream.headers, resetPartIfStreamChanged = true)
         return Result.success(downloadId)
     }
 
-    fun retryDownload(item: DownloadedMediaItem) {
+    fun retryDownload(item: DownloadedMediaItem, wifiOnly: Boolean = false): Result<Unit> {
+        if (wifiOnly && !isOnWifi()) {
+            return Result.failure(IllegalStateException("Wi-Fi only downloads enabled. Connect to Wi-Fi or update Settings."))
+        }
+        val availableBytes = getAvailableDeviceBytes()
+        if (availableBytes in 1L until MIN_FREE_BYTES) {
+            return Result.failure(IllegalStateException("Not enough storage space free (${formatBytesDisplay(availableBytes)} available)."))
+        }
+        pausedIds.remove(item.id)
         val headers = buildMap {
             if (item.refererHeader.isNotBlank()) put("Referer", item.refererHeader)
         }
         launchDownloadJob(
-            item.copy(
+            record = item.copy(
                 status = DownloadStatus.QUEUED,
                 errorMessage = "",
                 updatedAtMillis = System.currentTimeMillis()
             ),
-            headers
+            extraHeaders = headers,
+            resetPartIfStreamChanged = false
         )
+        return Result.success(Unit)
     }
 
     fun pauseDownload(downloadId: String) {
+        pausedIds.add(downloadId)
+        activeCalls.remove(downloadId)?.cancel()
         activeJobs.remove(downloadId)?.cancel()
         scope.launch {
             val existing = repository.getDownloadById(downloadId) ?: return@launch
@@ -134,8 +199,12 @@ class VideoDownloadManager(
     }
 
     fun deleteDownload(downloadId: String) {
-        activeJobs.remove(downloadId)?.cancel()
+        pausedIds.add(downloadId)
+        activeCalls.remove(downloadId)?.cancel()
+        val oldJob = activeJobs.remove(downloadId)
+        oldJob?.cancel()
         scope.launch {
+            runCatching { oldJob?.join() }
             val existing = repository.getDownloadById(downloadId)
             if (existing != null && existing.localFilePath.isNotBlank()) {
                 val target = File(existing.localFilePath)
@@ -143,13 +212,19 @@ class VideoDownloadManager(
                 runCatching { File("${existing.localFilePath}.part").delete() }
             }
             repository.deleteDownloadRecord(downloadId)
+            pausedIds.remove(downloadId)
         }
     }
 
     fun deleteAllDownloads() {
-        activeJobs.values.forEach { it.cancel() }
+        val jobs = activeJobs.values.toList()
+        activeCalls.values.forEach { it.cancel() }
+        activeCalls.clear()
+        jobs.forEach { it.cancel() }
         activeJobs.clear()
+        pausedIds.clear()
         scope.launch {
+            jobs.forEach { runCatching { it.join() } }
             runCatching {
                 offlineDir.listFiles()?.forEach { file ->
                     if (file.isFile) file.delete()
@@ -161,164 +236,186 @@ class VideoDownloadManager(
 
     private fun launchDownloadJob(
         record: DownloadedMediaItem,
-        extraHeaders: Map<String, String>
+        extraHeaders: Map<String, String>,
+        resetPartIfStreamChanged: Boolean
     ) {
+        activeCalls.remove(record.id)?.cancel()
         activeJobs.remove(record.id)?.cancel()
 
         val job = scope.launch {
-            repository.upsertDownload(record)
-            val finalFile = File(record.localFilePath)
+            val previous = repository.getDownloadById(record.id)
             val partFile = File("${record.localFilePath}.part")
-            val existingPartBytes = if (partFile.exists()) partFile.length() else 0L
-
-            val isHakunaCdn = record.streamUrl.contains(".hakunaymatata.com", ignoreCase = true) ||
-                record.streamUrl.contains(".aoneroom.com", ignoreCase = true)
-
-            val clients = if (isHakunaCdn) {
-                listOf(sharedMediaOkHttpClient, edgePopMediaOkHttpClient, h2MediaOkHttpClient)
-            } else {
-                listOf(sharedMediaOkHttpClient, h2MediaOkHttpClient)
+            val finalFile = File(record.localFilePath)
+            if (resetPartIfStreamChanged && previous != null &&
+                (previous.streamUrl != record.streamUrl || previous.quality != record.quality)
+            ) {
+                runCatching { partFile.delete() }
+                runCatching { finalFile.delete() }
             }
 
-            var lastError = "Unable to connect to video server"
-            var succeeded = false
+            repository.upsertDownload(record)
 
-            for (client in clients) {
-                if (!isActive) return@launch
-                try {
-                    val resumeOffset = if (partFile.exists()) partFile.length() else 0L
-                    val reqBuilder = Request.Builder()
-                        .url(record.streamUrl)
-                        .header("User-Agent", extraHeaders["User-Agent"] ?: MovieBoxDirectClient.CHROME_USER_AGENT)
-                        .header("Accept", "*/*")
+            concurrencySemaphore.withPermit {
+                if (!isActive || pausedIds.contains(record.id)) return@withPermit
 
-                    if (isHakunaCdn) {
-                        MovieBoxDirectClient.CHROME_VIDEO_HEADERS.forEach { (k, v) ->
-                            reqBuilder.header(k, v)
-                        }
-                        val ref = record.refererHeader.takeIf {
-                            it.isNotBlank() && !it.contains("aoneroom.com", ignoreCase = true)
-                        } ?: MovieBoxDirectClient.DEFAULT_REFERER
-                        reqBuilder.header("Referer", ref)
-                    } else if (record.refererHeader.isNotBlank()) {
-                        reqBuilder.header("Referer", record.refererHeader)
-                    }
+                val existingPartBytes = if (partFile.exists()) partFile.length() else 0L
+                val isHakunaCdn = record.streamUrl.contains(".hakunaymatata.com", ignoreCase = true) ||
+                    record.streamUrl.contains(".aoneroom.com", ignoreCase = true)
 
-                    if (record.streamUrl.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true)) {
-                        val activeKey = CinePulseApiClient.currentActiveApiKey
-                        if (activeKey.isNotBlank()) {
-                            reqBuilder.header("x-api-key", activeKey)
-                        }
-                    }
-
-                    extraHeaders.forEach { (k, v) ->
-                        if (!k.equals("User-Agent", ignoreCase = true) &&
-                            !k.equals("Referer", ignoreCase = true) &&
-                            !k.equals("Origin", ignoreCase = true) &&
-                            v.isNotBlank()
-                        ) {
-                            reqBuilder.header(k, v)
-                        }
-                    }
-
-                    if (resumeOffset > 0L) {
-                        reqBuilder.header("Range", "bytes=$resumeOffset-")
-                    }
-
-                    client.newCall(reqBuilder.build()).execute().use { response ->
-                        if (!response.isSuccessful && response.code != 206) {
-                            lastError = "Server returned HTTP ${response.code}"
-                            if (response.code == 416) {
-                                // Range out of bounds; restart clean on next attempt
-                                partFile.delete()
-                            }
-                            return@use
-                        }
-
-                        val body = response.body ?: run {
-                            lastError = "Empty video response"
-                            return@use
-                        }
-
-                        val isPartial = response.code == 206 && resumeOffset > 0L
-                        val contentLen = body.contentLength()
-                        val totalBytes = when {
-                            isPartial && contentLen > 0L -> resumeOffset + contentLen
-                            contentLen > 0L -> contentLen
-                            else -> record.totalBytes
-                        }
-                        var downloaded = if (isPartial) resumeOffset else 0L
-
-                        repository.updateDownloadProgress(
-                            id = record.id,
-                            downloadedBytes = downloaded,
-                            totalBytes = totalBytes,
-                            status = DownloadStatus.DOWNLOADING
-                        )
-
-                        finalFile.parentFile?.mkdirs()
-                        FileOutputStream(partFile, isPartial).use { out ->
-                            body.byteStream().use { input ->
-                                val buffer = ByteArray(64 * 1024)
-                                var lastDbEmitMs = System.currentTimeMillis()
-                                while (isActive) {
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    out.write(buffer, 0, read)
-                                    downloaded += read
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastDbEmitMs >= 320L) {
-                                        lastDbEmitMs = now
-                                        repository.updateDownloadProgress(
-                                            id = record.id,
-                                            downloadedBytes = downloaded,
-                                            totalBytes = totalBytes.coerceAtLeast(downloaded),
-                                            status = DownloadStatus.DOWNLOADING
-                                        )
-                                    }
-                                }
-                                out.flush()
-                            }
-                        }
-
-                        if (!isActive) return@launch
-
-                        if (finalFile.exists()) finalFile.delete()
-                        val renamed = partFile.renameTo(finalFile)
-                        if (!renamed) {
-                            partFile.copyTo(finalFile, overwrite = true)
-                            partFile.delete()
-                        }
-
-                        val finalSize = finalFile.length().coerceAtLeast(downloaded)
-                        repository.updateDownloadProgress(
-                            id = record.id,
-                            downloadedBytes = finalSize,
-                            totalBytes = finalSize,
-                            status = DownloadStatus.COMPLETED,
-                            errorMessage = ""
-                        )
-                        succeeded = true
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    lastError = e.localizedMessage ?: "Download interrupted"
-                    Log.w(TAG, "Download attempt failed for ${record.title}: $lastError")
+                val clients = if (isHakunaCdn) {
+                    listOf(sharedMediaOkHttpClient, edgePopMediaOkHttpClient, h2MediaOkHttpClient)
+                } else {
+                    listOf(sharedMediaOkHttpClient, h2MediaOkHttpClient)
                 }
 
-                if (succeeded) break
-            }
+                var lastError = "Unable to connect to video server"
+                var succeeded = false
 
-            if (!succeeded && isActive) {
-                val partialBytes = if (partFile.exists()) partFile.length() else existingPartBytes
-                repository.updateDownloadProgress(
-                    id = record.id,
-                    downloadedBytes = partialBytes,
-                    totalBytes = record.totalBytes,
-                    status = DownloadStatus.FAILED,
-                    errorMessage = lastError.take(140)
-                )
+                for (client in clients) {
+                    if (!isActive || pausedIds.contains(record.id)) return@withPermit
+                    try {
+                        val resumeOffset = if (partFile.exists()) partFile.length() else 0L
+                        val reqBuilder = Request.Builder()
+                            .url(record.streamUrl)
+                            .header("User-Agent", extraHeaders["User-Agent"] ?: MovieBoxDirectClient.CHROME_USER_AGENT)
+                            .header("Accept", "*/*")
+
+                        if (isHakunaCdn) {
+                            MovieBoxDirectClient.CHROME_VIDEO_HEADERS.forEach { (k, v) ->
+                                reqBuilder.header(k, v)
+                            }
+                            val ref = record.refererHeader.takeIf {
+                                it.isNotBlank() && !it.contains("aoneroom.com", ignoreCase = true)
+                            } ?: MovieBoxDirectClient.DEFAULT_REFERER
+                            reqBuilder.header("Referer", ref)
+                        } else if (record.refererHeader.isNotBlank()) {
+                            reqBuilder.header("Referer", record.refererHeader)
+                        }
+
+                        if (record.streamUrl.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true)) {
+                            val activeKey = CinePulseApiClient.currentActiveApiKey
+                            if (activeKey.isNotBlank()) {
+                                reqBuilder.header("x-api-key", activeKey)
+                            }
+                        }
+
+                        extraHeaders.forEach { (k, v) ->
+                            if (!k.equals("User-Agent", ignoreCase = true) &&
+                                !k.equals("Referer", ignoreCase = true) &&
+                                !k.equals("Origin", ignoreCase = true) &&
+                                v.isNotBlank()
+                            ) {
+                                reqBuilder.header(k, v)
+                            }
+                        }
+
+                        if (resumeOffset > 0L) {
+                            reqBuilder.header("Range", "bytes=$resumeOffset-")
+                        }
+
+                        val call = client.newCall(reqBuilder.build())
+                        activeCalls[record.id] = call
+                        try {
+                            call.execute().use { response ->
+                                if (!response.isSuccessful && response.code != 206) {
+                                    lastError = "Server returned HTTP ${response.code}"
+                                    if (response.code == 416) {
+                                        partFile.delete()
+                                    }
+                                    return@use
+                                }
+
+                                val body = response.body ?: run {
+                                    lastError = "Empty video response"
+                                    return@use
+                                }
+
+                                val isPartial = response.code == 206 && resumeOffset > 0L
+                                val contentLen = body.contentLength()
+                                val totalBytes = when {
+                                    isPartial && contentLen > 0L -> resumeOffset + contentLen
+                                    contentLen > 0L -> contentLen
+                                    else -> record.totalBytes
+                                }
+                                var downloaded = if (isPartial) resumeOffset else 0L
+
+                                if (!pausedIds.contains(record.id) && isActive) {
+                                    repository.updateDownloadProgress(
+                                        id = record.id,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = totalBytes,
+                                        status = DownloadStatus.DOWNLOADING
+                                    )
+                                }
+
+                                finalFile.parentFile?.mkdirs()
+                                FileOutputStream(partFile, isPartial).use { out ->
+                                    body.byteStream().use { input ->
+                                        val buffer = ByteArray(64 * 1024)
+                                        var lastDbEmitMs = System.currentTimeMillis()
+                                        while (isActive && !pausedIds.contains(record.id)) {
+                                            val read = input.read(buffer)
+                                            if (read == -1) break
+                                            out.write(buffer, 0, read)
+                                            downloaded += read
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastDbEmitMs >= 320L && isActive && !pausedIds.contains(record.id)) {
+                                                lastDbEmitMs = now
+                                                repository.updateDownloadProgress(
+                                                    id = record.id,
+                                                    downloadedBytes = downloaded,
+                                                    totalBytes = totalBytes.coerceAtLeast(downloaded),
+                                                    status = DownloadStatus.DOWNLOADING
+                                                )
+                                            }
+                                        }
+                                        out.flush()
+                                    }
+                                }
+
+                                if (!isActive || pausedIds.contains(record.id)) return@withPermit
+
+                                if (finalFile.exists()) finalFile.delete()
+                                val renamed = partFile.renameTo(finalFile)
+                                if (!renamed) {
+                                    partFile.copyTo(finalFile, overwrite = true)
+                                    partFile.delete()
+                                }
+
+                                val finalSize = finalFile.length().coerceAtLeast(downloaded)
+                                repository.updateDownloadProgress(
+                                    id = record.id,
+                                    downloadedBytes = finalSize,
+                                    totalBytes = finalSize,
+                                    status = DownloadStatus.COMPLETED,
+                                    errorMessage = ""
+                                )
+                                succeeded = true
+                            }
+                        } finally {
+                            activeCalls.remove(record.id, call)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (pausedIds.contains(record.id) || !isActive) return@withPermit
+                        lastError = e.localizedMessage ?: "Download interrupted"
+                        Log.w(TAG, "Download attempt failed for ${record.title}: $lastError")
+                    }
+
+                    if (succeeded) break
+                }
+
+                if (!succeeded && isActive && !pausedIds.contains(record.id)) {
+                    val partialBytes = if (partFile.exists()) partFile.length() else existingPartBytes
+                    repository.updateDownloadProgress(
+                        id = record.id,
+                        downloadedBytes = partialBytes,
+                        totalBytes = record.totalBytes,
+                        status = DownloadStatus.FAILED,
+                        errorMessage = lastError.take(140)
+                    )
+                }
             }
             activeJobs.remove(record.id)
         }
@@ -328,5 +425,7 @@ class VideoDownloadManager(
 
     private companion object {
         const val TAG = "VideoDownloadMgr"
+        const val MAX_CONCURRENT_DOWNLOADS = 2
+        const val MIN_FREE_BYTES = 50L * 1024L * 1024L
     }
 }

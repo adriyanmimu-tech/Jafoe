@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,10 +32,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -45,17 +50,19 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,13 +72,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -82,7 +91,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.CategoryChip
 import com.example.data.model.ContentSource
 import com.example.data.model.MediaCategoryType
@@ -91,21 +100,30 @@ import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CinedorPosterImage
 import com.example.ui.components.EmptyLibraryCard
 import com.example.ui.components.PosterCard
+import com.example.ui.components.ProvideCinemaShimmer
+import com.example.ui.components.RankedChartSkeletonRows
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.ShimmerPosterRow
+import com.example.ui.components.formatShortPosterBadge
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
-import com.example.ui.theme.CinedorEmerald
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
+import com.example.ui.theme.CinemaTintedSurface
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CinedorMagenta
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorTintedSurface
-import com.example.ui.theme.CinedorViolet
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ElectricCyanContainer
+import com.example.ui.theme.GlassHairline
+import com.example.ui.theme.GlassSoftRim
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.RankBronze
+import com.example.ui.theme.RankGold
+import com.example.ui.theme.RankSilver
+import com.example.ui.theme.ScrimDeep
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -126,12 +144,7 @@ private val RankedChartTabs = listOf(
     ChartTabSpec("drama", "Drama")
 )
 
-private val RankOneBadgeColor = Color(0xFFF6C453)
-private val RankTwoBadgeColor = Color(0xFFCFD8E6)
-private val RankThreeBadgeColor = Color(0xFFE69156)
-private val HotFlameColor = Color(0xFFFF7A30)
-
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
     state: ExploreUiState,
@@ -152,6 +165,7 @@ fun ExploreScreen(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -162,12 +176,21 @@ fun ExploreScreen(
         state.selectedGenre != "All" ||
         state.selectedYear != "All"
 
-    // Rotating search hint populated from live hot searches / charts
+    val activeFilterCount = remember(state.selectedCategory, state.selectedGenre, state.selectedYear) {
+        var count = 0
+        if (state.selectedCategory != "movies") count++
+        if (state.selectedGenre != "All") count++
+        if (state.selectedYear != "All") count++
+        count
+    }
+
+    var showFilterSheet by remember { mutableStateOf(false) }
+
     val hintPool = remember(state.hotSearches, state.rankedCharts) {
         val hot = state.hotSearches.filter { it.isNotBlank() }.take(8)
         val chartTitles = state.rankedCharts["movies"].orEmpty().map { it.title }.take(6)
         (hot + chartTitles).distinct().ifEmpty {
-            listOf("Naruto: Shippuden", "Solo Leveling", "Squid Game", "Avengers")
+            listOf("Solo Leveling", "Squid Game", "Demon Slayer", "Avengers")
         }
     }
     var hintIndex by remember { mutableIntStateOf(0) }
@@ -177,9 +200,8 @@ fun ExploreScreen(
             hintIndex = (hintIndex + 1) % hintPool.size
         }
     }
-    val activeHint = hintPool.getOrElse(hintIndex) { "Search movies, series..." }
+    val activeHint = hintPool.getOrElse(hintIndex) { stringResource(R.string.search_placeholder) }
 
-    // Zero-permission Android system voice search
     val voiceSearchLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -197,19 +219,37 @@ fun ExploreScreen(
 
     var expandRecent by remember { mutableStateOf(false) }
     var selectedChartIndex by remember { mutableIntStateOf(0) }
+    var programmaticChartScroll by remember { mutableStateOf(false) }
     val chartRowState = rememberLazyListState()
+    val chartSnapBehavior = rememberSnapFlingBehavior(lazyListState = chartRowState)
+
     val trendingChips = remember(state.hotSearches, state.rankedCharts) {
         state.hotSearches.ifEmpty {
             state.rankedCharts["movies"].orEmpty().map { it.title }.take(6)
         }
     }
 
-    val firstVisibleChartIndex by remember {
-        derivedStateOf { chartRowState.firstVisibleItemIndex }
+    LaunchedEffect(chartRowState.isScrollInProgress, chartRowState.firstVisibleItemIndex) {
+        if (!chartRowState.isScrollInProgress) {
+            programmaticChartScroll = false
+            val visibleIdx = chartRowState.firstVisibleItemIndex
+            if (visibleIdx in RankedChartTabs.indices && selectedChartIndex != visibleIdx) {
+                selectedChartIndex = visibleIdx
+            }
+        }
     }
-    LaunchedEffect(firstVisibleChartIndex) {
-        if (firstVisibleChartIndex in RankedChartTabs.indices) {
-            selectedChartIndex = firstVisibleChartIndex
+
+    val categoryGroups = remember(state.categories) {
+        val groups = state.categories.map { it.group.ifBlank { "Explore" } }.distinct()
+        listOf("All") + groups
+    }
+    val visibleChips = remember(state.categories, state.selectedCategoryGroup) {
+        if (state.selectedCategoryGroup == "All") {
+            state.categories
+        } else {
+            state.categories.filter {
+                it.group.ifBlank { "Explore" }.equals(state.selectedCategoryGroup, ignoreCase = true)
+            }
         }
     }
 
@@ -220,11 +260,11 @@ fun ExploreScreen(
             .statusBarsPadding()
             .testTag("explore_screen")
     ) {
-        // 1. Screenshot-Style Top Search Bar Row: [<]  [ Search icon | Input | "Search" ]  [Mic]
+        // 1. Sleek Top Search + Voice + Filter Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -244,29 +284,24 @@ fun ExploreScreen(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = "Back",
                     tint = TextPrimary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
-            // Sleek Frosted Glass Capsule Search Pill with integrated Solar-Amber "Search" button
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clip(CircleShape)
                     .background(ObsidianCard)
-                    .border(
-                        0.9.dp,
-                        Color.White.copy(alpha = 0.14f),
-                        androidx.compose.foundation.shape.CircleShape
-                    )
+                    .border(0.9.dp, GlassHairline, CircleShape)
                     .padding(start = 14.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = CinedorPink,
+                    tint = CinemaPeach,
                     modifier = Modifier.size(19.dp)
                 )
 
@@ -294,16 +329,21 @@ fun ExploreScreen(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Normal
                         ),
-                        cursorBrush = SolidColor(CinedorPink),
+                        cursorBrush = SolidColor(CinemaPeach),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                focusManager.clearFocus()
-                                onExecuteSearch(state.query.ifBlank { activeHint })
+                                if (state.query.isNotBlank()) {
+                                    focusManager.clearFocus()
+                                    onExecuteSearch(state.query)
+                                } else {
+                                    searchFocusRequester.requestFocus()
+                                }
                             }
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
                             .testTag("explore_search_input")
                     )
                 }
@@ -324,21 +364,25 @@ fun ExploreScreen(
 
                 Box(
                     modifier = Modifier
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(Brush.horizontalGradient(CinedorGradientColors))
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(CinemaGradientColors))
                         .clickable {
-                            focusManager.clearFocus()
-                            onExecuteSearch(state.query.ifBlank { activeHint })
+                            if (state.query.isNotBlank()) {
+                                focusManager.clearFocus()
+                                onExecuteSearch(state.query)
+                            } else {
+                                searchFocusRequester.requestFocus()
+                            }
                         }
                         .padding(horizontal = 13.dp, vertical = 7.dp)
                         .testTag("explore_search_action"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Search",
+                        text = stringResource(R.string.search_action),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.5.sp
+                            fontSize = 12.sp
                         ),
                         color = ObsidianBackground
                     )
@@ -362,20 +406,40 @@ fun ExploreScreen(
                 },
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clip(CircleShape)
                     .background(ObsidianCard)
-                    .border(
-                        0.8.dp,
-                        Color.White.copy(alpha = 0.12f),
-                        androidx.compose.foundation.shape.CircleShape
-                    )
+                    .border(0.8.dp, GlassSoftRim, CircleShape)
                     .testTag("search_voice_button")
             ) {
                 Icon(
                     imageVector = CinedorIcons.Mic,
                     contentDescription = "Voice search",
                     tint = TextPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (activeFilterCount > 0) CinemaTintedSurface else ObsidianCard)
+                    .border(
+                        0.8.dp,
+                        if (activeFilterCount > 0) CinemaCoral.copy(alpha = 0.6f) else GlassSoftRim,
+                        CircleShape
+                    )
+                    .clickable { showFilterSheet = true }
+                    .testTag("explore_filter_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = CinedorIcons.Tune,
+                    contentDescription = stringResource(R.string.explore_filters),
+                    tint = if (activeFilterCount > 0) CinemaPeach else TextPrimary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -383,25 +447,23 @@ fun ExploreScreen(
         // 2. Scrollable Body
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 112.dp)
+            contentPadding = PaddingValues(bottom = 116.dp)
         ) {
-            // Live autocomplete dropdown: matching Movies & Series + highlighted Title Suggestions
             val showLiveSuggestions = state.query.isNotBlank() && !state.hasSubmittedSearch &&
                 (state.suggestedMovies.isNotEmpty() || state.suggestions.isNotEmpty() || state.isSuggestLoading)
             if (showLiveSuggestions) {
                 item(key = "search_suggestions") {
                     val trimmedQ = state.query.trim()
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = ObsidianCard,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
-                            .border(1.dp, ObsidianBorder.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .border(1.dp, GlassHairline, RoundedCornerShape(16.dp))
                             .testTag("explore_live_suggestions")
                     ) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                            // 1. Direct Movie & Series Suggestions (poster + metadata, tap to open directly)
                             if (state.suggestedMovies.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
@@ -420,7 +482,7 @@ fun ExploreScreen(
                                     )
                                     if (state.isSuggestLoading) {
                                         CircularProgressIndicator(
-                                            color = CinedorEmerald,
+                                            color = CinemaCoral,
                                             strokeWidth = 1.6.dp,
                                             modifier = Modifier.size(13.dp)
                                         )
@@ -446,7 +508,7 @@ fun ExploreScreen(
                                             showTitleOnError = false,
                                             modifier = Modifier
                                                 .size(width = 40.dp, height = 56.dp)
-                                                .clip(RoundedCornerShape(6.dp))
+                                                .clip(RoundedCornerShape(8.dp))
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -465,7 +527,7 @@ fun ExploreScreen(
                                                 add(movie.mediaType.label)
                                                 if (movie.year.isNotBlank()) add(movie.year)
                                                 if (movie.rating.isNotBlank()) add("★ ${movie.rating}")
-                                                val lang = com.example.ui.components.formatShortPosterBadge(movie.languageBadge)
+                                                val lang = formatShortPosterBadge(movie.languageBadge)
                                                 if (lang.isNotBlank()) add(lang)
                                             }.joinToString(" • ")
                                             Text(
@@ -493,7 +555,6 @@ fun ExploreScreen(
                                 }
                             }
 
-                            // 2. Movie Name / Keyword Autocomplete Suggestions (tap to run search)
                             val movieTitleSet = remember(state.suggestedMovies) {
                                 state.suggestedMovies.take(5).map { it.title.lowercase().trim() }.toSet()
                             }
@@ -523,7 +584,7 @@ fun ExploreScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Search,
                                             contentDescription = null,
-                                            tint = CinedorEmerald.copy(alpha = 0.85f),
+                                            tint = CinemaPeach.copy(alpha = 0.85f),
                                             modifier = Modifier.size(17.dp)
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
@@ -546,12 +607,12 @@ fun ExploreScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     CircularProgressIndicator(
-                                        color = CinedorEmerald,
+                                        color = CinemaCoral,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Finding movies for \"$trimmedQ\"...",
+                                        text = "Searching \"$trimmedQ\"…",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
@@ -563,7 +624,6 @@ fun ExploreScreen(
             }
 
             if (!isShowingResults) {
-                // A. "Recent" Searches with Clear button + collapsible FlowRow chips
                 if (recentSearches.isNotEmpty()) {
                     item(key = "recent_searches_section") {
                         Column(
@@ -577,10 +637,10 @@ fun ExploreScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Recent",
+                                    text = stringResource(R.string.explore_recent_searches),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 16.5.sp
+                                        fontSize = 16.sp
                                     ),
                                     color = TextPrimary
                                 )
@@ -632,10 +692,11 @@ fun ExploreScreen(
                                     Box(
                                         modifier = Modifier
                                             .height(34.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(CircleShape)
                                             .background(ObsidianCard)
+                                            .border(0.75.dp, GlassSoftRim, CircleShape)
                                             .clickable { expandRecent = !expandRecent }
-                                            .padding(horizontal = 8.dp),
+                                            .padding(horizontal = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -655,7 +716,6 @@ fun ExploreScreen(
                     }
                 }
 
-                // B. "🔥 Everyone is searching" Section
                 if (trendingChips.isNotEmpty()) {
                     item(key = "everyone_searching_section") {
                         Column(
@@ -670,14 +730,14 @@ fun ExploreScreen(
                                 Icon(
                                     imageVector = CinedorIcons.LocalFireDepartment,
                                     contentDescription = null,
-                                    tint = HotFlameColor,
+                                    tint = CinemaCoral,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Everyone is searching",
+                                    text = stringResource(R.string.explore_hot_searches),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 16.5.sp
+                                        fontSize = 16.sp
                                     ),
                                     color = TextPrimary
                                 )
@@ -704,7 +764,7 @@ fun ExploreScreen(
                     }
                 }
 
-                // C. Top Ranked Category Tabs + Side-by-Side Peeking Ranked Chart Cards
+                // Top Ranked Charts Tabs + Snapping Carousel
                 item(key = "ranked_charts_tabs") {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
@@ -716,8 +776,8 @@ fun ExploreScreen(
                     ) {
                         Icon(
                             imageVector = CinedorIcons.Leaderboard,
-                            contentDescription = "Top charts",
-                            tint = RankOneBadgeColor,
+                            contentDescription = stringResource(R.string.explore_top_charts),
+                            tint = RankGold,
                             modifier = Modifier.size(20.dp)
                         )
                         RankedChartTabs.forEachIndexed { idx, tab ->
@@ -727,6 +787,7 @@ fun ExploreScreen(
                                 modifier = Modifier
                                     .clickable {
                                         selectedChartIndex = idx
+                                        programmaticChartScroll = true
                                         scope.launch {
                                             chartRowState.animateScrollToItem(idx)
                                         }
@@ -747,9 +808,9 @@ fun ExploreScreen(
                                     modifier = Modifier
                                         .width(if (selected) 34.dp else 0.dp)
                                         .height(3.dp)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(CircleShape)
                                         .background(
-                                            if (selected) Brush.horizontalGradient(CinedorGradientColors)
+                                            if (selected) Brush.horizontalGradient(CinemaGradientColors)
                                             else SolidColor(Color.Transparent)
                                         )
                                 )
@@ -760,12 +821,13 @@ fun ExploreScreen(
 
                 item(key = "ranked_charts_carousel") {
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val cardWidth: Dp = (maxWidth - 46.dp).coerceIn(280.dp, 400.dp)
+                        val cardWidth: Dp = (maxWidth - 44.dp).coerceIn(280.dp, 400.dp)
                         val fallbackItems = (state.itemsState as? UiState.Success)?.data.orEmpty()
 
                         LazyRow(
                             state = chartRowState,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            flingBehavior = chartSnapBehavior,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             itemsIndexed(RankedChartTabs, key = { _, t -> t.key }) { _, tab ->
@@ -773,7 +835,7 @@ fun ExploreScreen(
                                     .ifEmpty { if (tab.key == "movies") fallbackItems.take(10) else emptyList() }
                                 RankedChartCard(
                                     items = chartList,
-                                    isLoading = chartList.isEmpty() && state.itemsState is UiState.Loading,
+                                    isLoading = chartList.isEmpty() && state.isChartsLoading,
                                     onOpenMedia = onOpenMedia,
                                     modifier = Modifier.width(cardWidth)
                                 )
@@ -782,10 +844,10 @@ fun ExploreScreen(
                     }
                 }
 
-                // D. OTT Hubs & Discover Filters (All existing Explore capabilities preserved!)
+                // OTT Platforms
                 item(key = "ott_platforms") {
                     Spacer(modifier = Modifier.height(18.dp))
-                    SectionHeaderRow(title = "OTT Hubs")
+                    SectionHeaderRow(title = "Streaming Platforms")
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -793,49 +855,38 @@ fun ExploreScreen(
                     ) {
                         items(state.filterOptions.platforms) { (key, label) ->
                             val selected = state.selectedPlatform == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    if (selected) onSelectPlatform(null, "All") else onSelectPlatform(key, label)
-                                },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CinemaGold,
-                                    selectedLabelColor = ObsidianBackground,
-                                    containerColor = ObsidianCard,
-                                    labelColor = TextPrimary
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = ObsidianBorder,
-                                    selectedBorderColor = CinemaGold
-                                ),
-                                modifier = Modifier.testTag("platform_chip_$key")
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) CinemaGold else ObsidianCard)
+                                    .border(
+                                        0.85.dp,
+                                        if (selected) CinemaGold else GlassSoftRim,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        if (selected) onSelectPlatform(null, "All") else onSelectPlatform(key, label)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .testTag("platform_chip_$key")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) ObsidianBackground else TextPrimary
+                                )
+                            }
                         }
                     }
                 }
 
                 if (state.categories.isNotEmpty()) {
                     item(key = "api_categories") {
-                        val categoryGroups = remember(state.categories) {
-                            val groups = state.categories.map { it.group.ifBlank { "Explore" } }.distinct()
-                            listOf("All") + groups
-                        }
-                        val visibleChips = remember(state.categories, state.selectedCategoryGroup) {
-                            if (state.selectedCategoryGroup == "All") {
-                                state.categories
-                            } else {
-                                state.categories.filter {
-                                    it.group.ifBlank { "Explore" }.equals(state.selectedCategoryGroup, ignoreCase = true)
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        SectionHeaderRow(title = "Categories & Collections")
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
+                        SectionHeaderRow(title = "Collections & Moods")
+                        Spacer(modifier = Modifier.height(10.dp))
                         if (categoryGroups.size > 2) {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -843,31 +894,29 @@ fun ExploreScreen(
                             ) {
                                 items(categoryGroups) { group ->
                                     val isGroupSelected = state.selectedCategoryGroup.equals(group, ignoreCase = true)
-                                    FilterChip(
-                                        selected = isGroupSelected,
-                                        onClick = { onSelectCategoryGroup(group) },
-                                        label = {
-                                            Text(
-                                                text = group,
-                                                style = MaterialTheme.typography.labelMedium
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (isGroupSelected) CinemaTintedSurface else ObsidianCard)
+                                            .border(
+                                                0.85.dp,
+                                                if (isGroupSelected) CinemaCoral.copy(alpha = 0.65f) else GlassSoftRim,
+                                                CircleShape
                                             )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = CinedorTintedSurface,
-                                            selectedLabelColor = CinedorPink,
-                                            containerColor = ObsidianCard,
-                                            labelColor = TextSecondary
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isGroupSelected,
-                                            borderColor = ObsidianBorder,
-                                            selectedBorderColor = CinedorMagenta
+                                            .clickable { onSelectCategoryGroup(group) }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = group,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (isGroupSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isGroupSelected) CinemaPeach else TextSecondary
                                         )
-                                    )
+                                    }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -875,22 +924,22 @@ fun ExploreScreen(
                         ) {
                             items(visibleChips, key = { it.id }) { chip ->
                                 val selected = state.selectedCategoryChip?.id == chip.id
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) CinedorTintedSurface else ObsidianSurface,
+                                Box(
                                     modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) CinemaTintedSurface else ObsidianSurface)
                                         .border(
-                                            1.dp,
-                                            if (selected) CinedorMagenta else ObsidianBorder,
-                                            RoundedCornerShape(10.dp)
+                                            0.85.dp,
+                                            if (selected) CinemaCoral else ObsidianBorder,
+                                            RoundedCornerShape(12.dp)
                                         )
                                         .clickable { onSelectCategoryChip(chip) }
+                                        .padding(horizontal = 13.dp, vertical = 8.dp)
                                 ) {
                                     Text(
                                         text = chip.name,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) CinedorPink else TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        color = if (selected) CinemaPeach else TextSecondary
                                     )
                                 }
                             }
@@ -899,60 +948,66 @@ fun ExploreScreen(
                 }
 
                 item(key = "browse_by_genre_year") {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    SectionHeaderRow(title = "Browse by Genre & Year")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val genres = listOf("All") + state.filterOptions.genres
+                    Spacer(modifier = Modifier.height(18.dp))
+                    SectionHeaderRow(
+                        title = "Browse by Genre & Year",
+                        actionLabel = stringResource(R.string.explore_filters),
+                        onActionClick = { showFilterSheet = true }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val genres = remember(state.filterOptions.genres) { listOf("All") + state.filterOptions.genres }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(genres) { genre ->
                             val selected = state.selectedGenre.equals(genre, ignoreCase = true)
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onUpdateFilter(null, genre, null) },
-                                label = { Text(genre, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CinedorTintedSurface,
-                                    selectedLabelColor = CinedorPink,
-                                    containerColor = ObsidianSurface,
-                                    labelColor = TextSecondary
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = ObsidianBorder,
-                                    selectedBorderColor = CinedorMagenta
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) CinemaTintedSurface else ObsidianSurface)
+                                    .border(
+                                        0.85.dp,
+                                        if (selected) CinemaCoral else ObsidianBorder,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onUpdateFilter(null, genre, null) }
+                                    .padding(horizontal = 13.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = genre,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) CinemaPeach else TextSecondary
                                 )
-                            )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    val years = listOf("All") + state.filterOptions.years
+                    val years = remember(state.filterOptions.years) { listOf("All") + state.filterOptions.years }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(years) { year ->
                             val selected = state.selectedYear == year
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onUpdateFilter(null, null, year) },
-                                label = { Text(year, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CinedorTintedSurface,
-                                    selectedLabelColor = CinedorPink,
-                                    containerColor = ObsidianSurface,
-                                    labelColor = TextSecondary
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = ObsidianBorder,
-                                    selectedBorderColor = CinedorMagenta
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) CinemaTintedSurface else ObsidianSurface)
+                                    .border(
+                                        0.85.dp,
+                                        if (selected) CinemaCoral else ObsidianBorder,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onUpdateFilter(null, null, year) }
+                                    .padding(horizontal = 13.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = year,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) CinemaPeach else TextSecondary
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -976,28 +1031,28 @@ fun ExploreScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = CircleShape,
                             color = ObsidianCard,
                             modifier = Modifier
-                                .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                                .border(0.9.dp, GlassHairline, CircleShape)
                                 .clickable(onClick = onResetSearchHub)
                                 .testTag("reset_search_results_chip")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = null,
-                                    tint = CinedorMagenta,
+                                    tint = CinemaPeach,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "Back to Charts",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = CinedorMagenta
+                                    color = CinemaPeach
                                 )
                             }
                         }
@@ -1007,9 +1062,11 @@ fun ExploreScreen(
                 when (val itemsState = state.itemsState) {
                     is UiState.Loading -> {
                         item(key = "explore_shimmer") {
-                            ShimmerPosterRow()
-                            Spacer(modifier = Modifier.height(14.dp))
-                            ShimmerPosterRow()
+                            ProvideCinemaShimmer {
+                                ShimmerPosterRow()
+                                Spacer(modifier = Modifier.height(14.dp))
+                                ShimmerPosterRow()
+                            }
                         }
                     }
 
@@ -1025,12 +1082,18 @@ fun ExploreScreen(
 
                     is UiState.Success -> {
                         val allList = itemsState.data
-                        val mbCount = allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
-                        val mlbdCount = allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
-                        val filteredList = when (state.resultSourceFilter) {
-                            ContentSource.ALL -> allList
-                            ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
-                            ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
+                        val mbCount = remember(allList) {
+                            allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
+                        }
+                        val mlbdCount = remember(allList) {
+                            allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
+                        }
+                        val filteredList = remember(allList, state.resultSourceFilter) {
+                            when (state.resultSourceFilter) {
+                                ContentSource.ALL -> allList
+                                ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
+                                ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
+                            }
                         }
 
                         if (allList.isNotEmpty()) {
@@ -1050,16 +1113,17 @@ fun ExploreScreen(
                                             selected = selected,
                                             onClick = { onSelectResultSourceFilter(src) },
                                             label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                            shape = CircleShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = if (src == ContentSource.MOVIELINKBD) {
-                                                    CinedorViolet.copy(alpha = 0.28f)
+                                                    ElectricCyanContainer
                                                 } else {
-                                                    CinedorTintedSurface
+                                                    CinemaTintedSurface
                                                 },
                                                 selectedLabelColor = if (src == ContentSource.MOVIELINKBD) {
-                                                    Color.White
+                                                    ElectricCyan
                                                 } else {
-                                                    CinedorPink
+                                                    CinemaPeach
                                                 },
                                                 containerColor = ObsidianCard,
                                                 labelColor = TextSecondary
@@ -1068,7 +1132,7 @@ fun ExploreScreen(
                                                 enabled = true,
                                                 selected = selected,
                                                 borderColor = ObsidianBorder,
-                                                selectedBorderColor = if (src == ContentSource.MOVIELINKBD) CinedorViolet else CinedorMagenta
+                                                selectedBorderColor = if (src == ContentSource.MOVIELINKBD) ElectricCyan else CinemaCoral
                                             ),
                                             modifier = Modifier.testTag(tag)
                                         )
@@ -1084,27 +1148,32 @@ fun ExploreScreen(
                                     title = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
                                         "No ${state.resultSourceFilter.label} results"
                                     } else {
-                                        "No titles matched"
+                                        stringResource(R.string.explore_no_results)
                                     },
                                     subtitle = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
                                         "Tap \"All (${allList.size})\" above to view results from all servers."
                                     } else {
-                                        "Try another keyword or tap Back to Charts to explore trending titles."
+                                        stringResource(R.string.explore_no_results_sub)
                                     }
                                 )
                             }
                         } else {
-                            items(filteredList.chunked(3)) { rowItems ->
+                            val rows = filteredList.chunked(3)
+                            itemsIndexed(
+                                rows,
+                                key = { idx, row -> "res_${idx}_${row.firstOrNull()?.id.orEmpty()}" }
+                            ) { _, rowItems ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     rowItems.forEach { item ->
                                         PosterCard(
                                             item = item,
                                             onClick = { onOpenMedia(item) },
+                                            cardWidth = null,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -1125,22 +1194,22 @@ fun ExploreScreen(
                                         Button(
                                             onClick = onLoadMore,
                                             enabled = !state.isLoadingMore,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(containerColor = ObsidianCard),
                                             modifier = Modifier
                                                 .height(48.dp)
-                                                .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                                                .border(0.9.dp, GlassHairline, CircleShape)
                                         ) {
                                             if (state.isLoadingMore) {
                                                 CircularProgressIndicator(
-                                                    color = CinedorMagenta,
+                                                    color = CinemaCoral,
                                                     strokeWidth = 2.dp,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text("Loading…", color = TextPrimary)
                                             } else {
-                                                Text("Load More Titles", color = TextPrimary)
+                                                Text(stringResource(R.string.explore_load_more), color = TextPrimary)
                                             }
                                         }
                                     }
@@ -1152,6 +1221,151 @@ fun ExploreScreen(
             }
         }
     }
+
+    if (showFilterSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            sheetState = sheetState,
+            containerColor = ObsidianSurface,
+            contentColor = TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.explore_filters),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CinemaPeach,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onUpdateFilter("movies", "All", "All")
+                                showFilterSheet = false
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                Text(
+                    text = "Category",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.filterOptions.categories.forEach { (catKey, catLabel) ->
+                        val selected = state.selectedCategory == catKey
+                        FilterSheetPill(
+                            label = catLabel,
+                            selected = selected,
+                            onClick = { onUpdateFilter(catKey, null, null) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Genre",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    (listOf("All") + state.filterOptions.genres).forEach { genre ->
+                        val selected = state.selectedGenre.equals(genre, ignoreCase = true)
+                        FilterSheetPill(
+                            label = genre,
+                            selected = selected,
+                            onClick = { onUpdateFilter(null, genre, null) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Release Year",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    (listOf("All") + state.filterOptions.years).forEach { yr ->
+                        val selected = state.selectedYear == yr
+                        FilterSheetPill(
+                            label = yr,
+                            selected = selected,
+                            onClick = { onUpdateFilter(null, null, yr) }
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(CinemaGradientColors))
+                        .clickable { showFilterSheet = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Apply Filters",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = ObsidianBackground
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterSheetPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) CinemaTintedSurface else ObsidianCard)
+            .border(
+                0.85.dp,
+                if (selected) CinemaCoral else GlassSoftRim,
+                CircleShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) CinemaPeach else TextSecondary
+        )
+    }
 }
 
 @Composable
@@ -1160,15 +1374,11 @@ private fun SearchTagChip(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = androidx.compose.foundation.shape.CircleShape,
+        shape = CircleShape,
         color = ObsidianCard,
         modifier = Modifier
-            .border(
-                0.8.dp,
-                Color.White.copy(alpha = 0.11f),
-                androidx.compose.foundation.shape.CircleShape
-            )
-            .clip(androidx.compose.foundation.shape.CircleShape)
+            .border(0.8.dp, GlassSoftRim, CircleShape)
+            .clip(CircleShape)
             .clickable(onClick = onClick)
     ) {
         Text(
@@ -1199,7 +1409,7 @@ private fun RankedChartCard(
             width = 0.9.dp,
             brush = Brush.verticalGradient(
                 listOf(
-                    CinedorMagenta.copy(alpha = 0.35f),
+                    CinemaCoral.copy(alpha = 0.32f),
                     Color.White.copy(alpha = 0.10f),
                     Color.White.copy(alpha = 0.04f)
                 )
@@ -1218,40 +1428,18 @@ private fun RankedChartCard(
                         )
                     )
                 )
-                .padding(12.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (isLoading || items.isEmpty()) {
-                repeat(5) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 58.dp, height = 80.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ObsidianSurfaceVariant)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(14.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(ObsidianSurfaceVariant)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(11.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(ObsidianSurfaceVariant.copy(alpha = 0.7f))
-                            )
-                        }
-                    }
-                }
+            if (isLoading) {
+                RankedChartSkeletonRows()
+            } else if (items.isEmpty()) {
+                Text(
+                    text = "No ranked entries available right now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(vertical = 18.dp)
+                )
             } else {
                 items.take(10).forEachIndexed { index, item ->
                     RankedChartItemRow(
@@ -1272,10 +1460,10 @@ private fun RankedChartItemRow(
     onClick: () -> Unit
 ) {
     val rankBg = when (rank) {
-        1 -> RankOneBadgeColor
-        2 -> RankTwoBadgeColor
-        3 -> RankThreeBadgeColor
-        else -> Color(0xCC1E2634)
+        1 -> RankGold
+        2 -> RankSilver
+        3 -> RankBronze
+        else -> ObsidianSurfaceVariant
     }
 
     Row(
@@ -1286,11 +1474,10 @@ private fun RankedChartItemRow(
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Poster with top-left colored Rank Badge + bottom subtle language/quality label
         Box(
             modifier = Modifier
                 .size(width = 58.dp, height = 82.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(ObsidianSurfaceVariant)
         ) {
             CinedorPosterImage(
@@ -1303,22 +1490,20 @@ private fun RankedChartItemRow(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Bottom subtle dark vignette for badge readability
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(24.dp)
                     .align(Alignment.BottomCenter)
                     .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)))
+                        Brush.verticalGradient(listOf(Color.Transparent, ScrimDeep))
                     )
             )
 
-            // Rank Corner Badge (Gold, Silver, Bronze podium, Slate 4+)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(topStart = 8.dp, bottomEnd = 8.dp))
+                    .clip(RoundedCornerShape(topStart = 10.dp, bottomEnd = 8.dp))
                     .background(rankBg)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
@@ -1329,17 +1514,17 @@ private fun RankedChartItemRow(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp
                     ),
-                    color = if (rank <= 3) ObsidianBackground else Color.White
+                    color = if (rank <= 3) ObsidianBackground else TextPrimary
                 )
             }
 
-            val bottomTag = item.languageBadge.ifBlank { item.qualityBadge }
+            val bottomTag = formatShortPosterBadge(item.languageBadge.ifBlank { item.qualityBadge })
             if (bottomTag.isNotBlank()) {
                 Text(
                     text = bottomTag,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp
+                        fontSize = 9.5.sp
                     ),
                     color = Color.White.copy(alpha = 0.92f),
                     maxLines = 1,
@@ -1403,9 +1588,9 @@ private fun RankedChartItemRow(
                     item.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
                 }
                 if (metaParts.isNotEmpty()) {
-                    val prefix = if (ratingVal.isNotBlank() && ratingVal != "0" && ratingVal != "0.0") "| " else ""
+                    val prefix = if (ratingVal.isNotBlank() && ratingVal != "0" && ratingVal != "0.0") "• " else ""
                     Text(
-                        text = prefix + metaParts.joinToString(" | "),
+                        text = prefix + metaParts.joinToString(" • "),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
                         maxLines = 1,
@@ -1429,7 +1614,7 @@ private fun highlightSearchMatch(text: String, query: String) = buildAnnotatedSt
         return@buildAnnotatedString
     }
     append(text.substring(0, idx))
-    withStyle(SpanStyle(color = CinedorEmerald, fontWeight = FontWeight.Bold)) {
+    withStyle(SpanStyle(color = CinemaPeach, fontWeight = FontWeight.Bold)) {
         append(text.substring(idx, idx + cleanQuery.length))
     }
     append(text.substring(idx + cleanQuery.length))

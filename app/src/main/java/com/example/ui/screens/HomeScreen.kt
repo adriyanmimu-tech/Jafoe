@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -54,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,8 +79,11 @@ import com.example.data.remote.RemoteAppConfig
 import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CategoryBannerChip
 import com.example.ui.components.ContinueWatchingCard
+import com.example.ui.components.EmptyLibraryCard
 import com.example.ui.components.HeroBannerCarousel
+import com.example.ui.components.HeroLoadingSkeleton
 import com.example.ui.components.PosterCard
+import com.example.ui.components.ProvideCinemaShimmer
 import com.example.ui.components.RemoteNoticeBanner
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.ShimmerPosterRow
@@ -86,17 +91,16 @@ import com.example.ui.components.SportsMatchCard
 import com.example.ui.components.UpcomingReleaseCard
 import com.example.ui.theme.CinemaAmber
 import com.example.ui.theme.CinemaCoral
-import com.example.ui.theme.CinedorGradientColors
-import com.example.ui.theme.CinedorMagenta
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorTintedSurface
-import com.example.ui.theme.CinedorViolet
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
+import com.example.ui.theme.CinemaTintedSurface
+import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.GlassHairline
 import com.example.ui.theme.GlassPillSurface
 import com.example.ui.theme.GlassSoftRim
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -105,13 +109,13 @@ import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.delay
 
 private val HomeTopTabs = listOf(
-    "All" to "Trending",
-    "Movies" to "Movies",
-    "Series" to "TV Series",
-    "Anime" to "Anime",
-    "Dramas" to "Dramas",
-    "Live Sports" to "Sports",
-    "Upcoming" to "Upcoming"
+    "All" to R.string.home_tab_all,
+    "Movies" to R.string.home_tab_movies,
+    "Series" to R.string.home_tab_series,
+    "Anime" to R.string.home_tab_anime,
+    "Dramas" to R.string.home_tab_dramas,
+    "Live Sports" to R.string.home_tab_sports,
+    "Upcoming" to R.string.home_tab_upcoming
 )
 
 private val MovieSubTabs = listOf("Cinema", "TOP Movies", "New Bengali", "Bollywood")
@@ -141,40 +145,22 @@ fun HomeScreen(
     onDismissNotice: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val watchlistIds = watchlist.map { it.contentId }.toSet() + watchlist.map { it.id }.toSet()
-    val reminderIds = reminders.map { it.contentId }.toSet() + reminders.map { it.id }.toSet()
-
-    val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90 }
+    val watchlistIds = remember(watchlist) {
+        watchlist.map { it.contentId }.toSet() + watchlist.map { it.id }.toSet()
+    }
+    val reminderIds = remember(reminders) {
+        reminders.map { it.contentId }.toSet() + reminders.map { it.id }.toSet()
     }
 
+    val listState = rememberLazyListState()
     val selectedMovieSubTab = homeState.selectedMovieSubTab
     val selectedSeriesSubTab = homeState.selectedSeriesSubTab
 
-    val tickerTitles = remember(homeState.feedState) {
-        val feed = (homeState.feedState as? UiState.Success)?.data
-        val titles = (feed?.trendingItems.orEmpty() + feed?.banners.orEmpty())
-            .map { it.title }
-            .distinct()
-            .take(10)
-        titles.ifEmpty { listOf("Solo Leveling", "Squid Game", "Demon Slayer", "Avengers: Infinity War") }
-    }
-    var tickerIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tickerTitles) {
-        while (true) {
-            delay(3400)
-            tickerIndex = (tickerIndex + 1) % tickerTitles.size
-        }
-    }
-
+    val successFeed = (homeState.feedState as? UiState.Success)?.data
     val isFullHomeWithHero = homeState.selectedTab == "All" &&
-        (homeState.feedState as? UiState.Success)?.data?.banners?.isNotEmpty() == true
+        (homeState.feedState is UiState.Loading || successFeed?.banners?.isNotEmpty() == true)
 
     val context = LocalContext.current
-    val successFeed = (homeState.feedState as? UiState.Success)?.data
-
-    // Immediately warm Coil memory + disk cache for hero #0 & first visible posters
     LaunchedEffect(successFeed) {
         val feed = successFeed ?: return@LaunchedEffect
         val loader = Coil.imageLoader(context)
@@ -227,6 +213,10 @@ fun HomeScreen(
                 .distinctBy { "${it.source.lowercase()}:${it.id}" }
         }
     }
+    val genrePreviews = remember(allPool) {
+        allPool.mapNotNull { it.posterUrl.ifBlank { null } }
+    }
+
     val trendingMovies = remember(allPool, selectedMovieSubTab, homeState.subTabMovies) {
         if (selectedMovieSubTab != "Cinema" && homeState.subTabMovies.isNotEmpty()) {
             homeState.subTabMovies.take(12)
@@ -238,17 +228,18 @@ fun HomeScreen(
                         it.title.contains("bangla", true) ||
                         it.languageBadge.contains("ben", true) ||
                         it.source.equals("movielinkbd", true)
-                }.ifEmpty { moviesOnly.drop(3) }
+                }
                 "Bollywood" -> moviesOnly.filter {
                     it.title.contains("hindi", true) ||
                         it.languageBadge.contains("hindi", true) ||
                         it.country.contains("india", true)
-                }.ifEmpty { moviesOnly.drop(6) }
+                }
                 "TOP Movies" -> moviesOnly.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
                 else -> moviesOnly
             }.take(12)
         }
     }
+
     val trendingSeries = remember(allPool, selectedSeriesSubTab, homeState.subTabSeries) {
         if (selectedSeriesSubTab != "Top Series" && homeState.subTabSeries.isNotEmpty()) {
             homeState.subTabSeries.take(12)
@@ -257,25 +248,41 @@ fun HomeScreen(
                 it.mediaType == MediaCategoryType.SERIES ||
                     it.mediaType == MediaCategoryType.ANIME ||
                     it.mediaType == MediaCategoryType.DRAMA
-            }.ifEmpty { allPool.reversed() }
+            }
             when (selectedSeriesSubTab) {
                 "Anime" -> seriesOnly.filter {
                     it.mediaType == MediaCategoryType.ANIME ||
                         it.genres.any { g -> g.contains("anim", true) }
-                }.ifEmpty { seriesOnly.drop(2) }
+                }
                 "Asian Drama" -> seriesOnly.filter {
                     it.country.contains("korea", true) ||
                         it.country.contains("china", true) ||
                         it.genres.any { g -> g.contains("drama", true) }
-                }.ifEmpty { seriesOnly.drop(4) }
+                }
                 "Indian Drama" -> seriesOnly.filter {
                     it.country.contains("india", true) ||
                         it.languageBadge.contains("hindi", true)
-                }.ifEmpty { seriesOnly.drop(6) }
-                else -> seriesOnly
+                }
+                else -> seriesOnly.ifEmpty { allPool.reversed() }
             }.take(12)
         }
     }
+
+    val leagueTabs = remember(successFeed?.sportsMatches, homeState.sportsLeagues) {
+        val fromMatches = successFeed?.sportsMatches.orEmpty().map { it.league.trim() }.filter { it.isNotBlank() }
+        (listOf("All") + (fromMatches + homeState.sportsLeagues).distinct()).take(16)
+    }
+
+    val filteredMatches = remember(successFeed?.sportsMatches, homeState.selectedSportsLeague) {
+        val matches = successFeed?.sportsMatches.orEmpty()
+        if (homeState.selectedSportsLeague == "All") {
+            matches
+        } else {
+            matches.filter { it.league.contains(homeState.selectedSportsLeague, ignoreCase = true) }
+        }
+    }
+
+    val seeAllText = stringResource(R.string.see_all)
 
     Box(
         modifier = modifier
@@ -287,33 +294,19 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = if (isFullHomeWithHero) 0.dp else 132.dp,
-                bottom = 116.dp
+                bottom = 118.dp
             )
         ) {
             when (val feedState = homeState.feedState) {
                 is UiState.Loading -> {
                     item(key = "loading_hero") {
-                        Spacer(modifier = Modifier.height(128.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(300.dp)
-                                .padding(horizontal = 16.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(
-                                    Brush.verticalGradient(listOf(ObsidianCard, ObsidianSurface))
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(22.dp))
-                        ShimmerPosterRow()
-                        Spacer(modifier = Modifier.height(22.dp))
-                        ShimmerPosterRow()
+                        HeroLoadingSkeleton()
                     }
                 }
 
                 is UiState.Error -> {
                     item(key = "home_error") {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(140.dp))
                         ApiErrorOrKeyCard(
                             message = feedState.message,
                             isApiKeyMissing = feedState.isApiKeyMissing,
@@ -327,17 +320,8 @@ fun HomeScreen(
 
                     when (homeState.selectedTab) {
                         "Live Sports" -> {
-                            val fromMatches = feed.sportsMatches.map { it.league.trim() }.filter { it.isNotBlank() }
-                            val leagueTabs = (listOf("All") + (fromMatches + homeState.sportsLeagues).distinct()).take(16)
-                            val filteredMatches = if (homeState.selectedSportsLeague == "All") {
-                                feed.sportsMatches
-                            } else {
-                                feed.sportsMatches.filter {
-                                    it.league.contains(homeState.selectedSportsLeague, ignoreCase = true)
-                                }
-                            }
                             item(key = "sports_only_header") {
-                                SectionHeaderRow(title = "Live Sports")
+                                SectionHeaderRow(title = stringResource(R.string.live_sports))
                                 Spacer(modifier = Modifier.height(12.dp))
                                 if (leagueTabs.size > 1) {
                                     ModernSubFilterRow(
@@ -350,21 +334,21 @@ fun HomeScreen(
                             }
                             if (filteredMatches.isEmpty()) {
                                 item(key = "sports_empty") {
-                                    Text(
-                                        text = if (homeState.selectedSportsLeague == "All") {
-                                            "No live matches scheduled right now. Check back soon."
+                                    EmptyLibraryCard(
+                                        icon = CinedorIcons.LiveTv,
+                                        title = if (homeState.selectedSportsLeague == "All") {
+                                            "No live matches right now"
                                         } else {
-                                            "No active matches in ${homeState.selectedSportsLeague} right now."
+                                            "No active matches in ${homeState.selectedSportsLeague}"
                                         },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                                        subtitle = "Check back closer to kickoff for live streams and scores."
                                     )
                                 }
                             } else {
                                 items(filteredMatches, key = { it.id }) { match ->
                                     SportsMatchCard(
                                         match = match,
+                                        cardWidth = null,
                                         onClick = { onSportsClick(match) },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -376,33 +360,42 @@ fun HomeScreen(
 
                         "Upcoming" -> {
                             item(key = "upcoming_only_header") {
-                                SectionHeaderRow(title = "Coming Soon")
+                                SectionHeaderRow(title = stringResource(R.string.coming_soon))
                                 Spacer(modifier = Modifier.height(14.dp))
                             }
-                            item(key = "upcoming_grid_rows") {
-                                val chunked = feed.upcomingItems.chunked(3)
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    chunked.forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            rowItems.forEach { item ->
-                                                val docId = sanitizeLocalDocId(item.id, item.title)
-                                                UpcomingReleaseCard(
-                                                    item = item,
-                                                    isReminded = reminderIds.contains(item.id) || reminderIds.contains(docId),
-                                                    onToggleReminder = { onToggleReminder(item) },
-                                                    onClick = { onOpenMedia(item) },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            repeat(3 - rowItems.size) {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
+                            if (feed.upcomingItems.isEmpty()) {
+                                item(key = "upcoming_empty") {
+                                    EmptyLibraryCard(
+                                        icon = CinedorIcons.NotificationsNone,
+                                        title = "No upcoming premieres listed yet",
+                                        subtitle = "Pull down or tap another category to explore trending releases."
+                                    )
+                                }
+                            } else {
+                                val rows = feed.upcomingItems.chunked(3)
+                                itemsIndexed(
+                                    rows,
+                                    key = { idx, row -> "up_row_${idx}_${row.firstOrNull()?.id.orEmpty()}" }
+                                ) { _, rowItems ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowItems.forEach { item ->
+                                            val docId = sanitizeLocalDocId(item.id, item.title)
+                                            UpcomingReleaseCard(
+                                                item = item,
+                                                isReminded = reminderIds.contains(item.id) || reminderIds.contains(docId),
+                                                onToggleReminder = { onToggleReminder(item) },
+                                                onClick = { onOpenMedia(item) },
+                                                cardWidth = null,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -416,17 +409,26 @@ fun HomeScreen(
                             }
                             if (homeState.isCategoryLoading) {
                                 item(key = "cat_shimmer") {
-                                    ShimmerPosterRow()
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    ShimmerPosterRow()
+                                    ProvideCinemaShimmer {
+                                        ShimmerPosterRow()
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        ShimmerPosterRow()
+                                    }
+                                }
+                            } else if (homeState.filteredItems.isEmpty()) {
+                                item(key = "cat_empty") {
+                                    EmptyLibraryCard(
+                                        icon = CinedorIcons.Movie,
+                                        title = "No ${homeState.selectedTab} found on this server",
+                                        subtitle = "Try switching to All Servers at the top or open Explore to search."
+                                    )
                                 }
                             } else {
-                                val list = homeState.filteredItems.ifEmpty {
-                                    feed.sections.flatMap { it.items }
-                                        .distinctBy { "${it.source.lowercase()}:${it.id}" }
-                                        .take(24)
-                                }
-                                items(list.chunked(3)) { rowItems ->
+                                val rows = homeState.filteredItems.chunked(3)
+                                itemsIndexed(
+                                    rows,
+                                    key = { idx, row -> "cat_${homeState.selectedTab}_${idx}_${row.firstOrNull()?.id.orEmpty()}" }
+                                ) { _, rowItems ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -437,6 +439,7 @@ fun HomeScreen(
                                             PosterCard(
                                                 item = media,
                                                 onClick = { onOpenMedia(media) },
+                                                cardWidth = null,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -449,7 +452,6 @@ fun HomeScreen(
                         }
 
                         else -> {
-                            // 1. Full-Bleed Editorial Hero Showcase
                             if (feed.banners.isNotEmpty()) {
                                 item(key = "hero_banner") {
                                     HeroBannerCarousel(
@@ -476,10 +478,9 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 2. Continue Watching Shelf (Instant Resume Strip)
                             if (history.isNotEmpty()) {
                                 item(key = "continue_watching_shelf") {
-                                    SectionHeaderRow(title = "Continue Watching")
+                                    SectionHeaderRow(title = stringResource(R.string.continue_watching))
                                     Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -496,12 +497,11 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 3. Live Sports Scoreboard Row
                             if (feed.sportsMatches.isNotEmpty()) {
                                 item(key = "live_sports_shelf") {
                                     SectionHeaderRow(
-                                        title = "Live Sports",
-                                        actionLabel = "All",
+                                        title = stringResource(R.string.live_sports),
+                                        actionLabel = seeAllText,
                                         onActionClick = { onSelectTab("Live Sports") }
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -517,12 +517,11 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 4. Trending Movies with Sub-Filter Pills + Editorial Rank Numerals
-                            if (trendingMovies.isNotEmpty()) {
+                            if (trendingMovies.isNotEmpty() || homeState.isSubTabMoviesLoading) {
                                 item(key = "trending_movies_ranked") {
                                     SectionHeaderRow(
-                                        title = "Trending Movies",
-                                        actionLabel = "See all",
+                                        title = stringResource(R.string.trending_movies),
+                                        actionLabel = seeAllText,
                                         onActionClick = { onSelectTab("Movies") }
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
@@ -532,31 +531,41 @@ fun HomeScreen(
                                         onSelect = onSelectMovieSubTab
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
-                                    ) {
-                                        itemsIndexed(
-                                            trendingMovies,
-                                            key = { idx, item -> "tm_${selectedMovieSubTab}_${item.id}_$idx" }
-                                        ) { idx, item ->
-                                            PosterCard(
-                                                item = item,
-                                                rankNumber = idx + 1,
-                                                onClick = { onOpenMedia(item) }
-                                            )
+                                    if (homeState.isSubTabMoviesLoading) {
+                                        ProvideCinemaShimmer { ShimmerPosterRow() }
+                                    } else if (trendingMovies.isEmpty()) {
+                                        Text(
+                                            text = "No titles available for $selectedMovieSubTab right now.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                        )
+                                    } else {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                        ) {
+                                            itemsIndexed(
+                                                trendingMovies,
+                                                key = { idx, item -> "tm_${selectedMovieSubTab}_${item.id}_$idx" }
+                                            ) { idx, item ->
+                                                PosterCard(
+                                                    item = item,
+                                                    rankNumber = idx + 1,
+                                                    onClick = { onOpenMedia(item) }
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 5. Trending TV Series with Sub-Filter Pills
-                            if (trendingSeries.isNotEmpty()) {
+                            if (trendingSeries.isNotEmpty() || homeState.isSubTabSeriesLoading) {
                                 item(key = "trending_series_ranked") {
                                     SectionHeaderRow(
-                                        title = "Trending TV Series",
-                                        actionLabel = "See all",
+                                        title = stringResource(R.string.trending_series),
+                                        actionLabel = seeAllText,
                                         onActionClick = { onSelectTab("Series") }
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
@@ -566,30 +575,39 @@ fun HomeScreen(
                                         onSelect = onSelectSeriesSubTab
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
-                                    ) {
-                                        itemsIndexed(
-                                            trendingSeries,
-                                            key = { idx, item -> "ts_${selectedSeriesSubTab}_${item.id}_$idx" }
-                                        ) { idx, item ->
-                                            PosterCard(
-                                                item = item,
-                                                rankNumber = idx + 1,
-                                                onClick = { onOpenMedia(item) }
-                                            )
+                                    if (homeState.isSubTabSeriesLoading) {
+                                        ProvideCinemaShimmer { ShimmerPosterRow() }
+                                    } else if (trendingSeries.isEmpty()) {
+                                        Text(
+                                            text = "No titles available for $selectedSeriesSubTab right now.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                        )
+                                    } else {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                        ) {
+                                            itemsIndexed(
+                                                trendingSeries,
+                                                key = { idx, item -> "ts_${selectedSeriesSubTab}_${item.id}_$idx" }
+                                            ) { idx, item ->
+                                                PosterCard(
+                                                    item = item,
+                                                    rankNumber = idx + 1,
+                                                    onClick = { onOpenMedia(item) }
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 6. Curated Cinema Genres Strip (Warm Editorial Palette)
                             item(key = "moviebox_categories_strip") {
-                                SectionHeaderRow(title = "Browse Genres")
+                                SectionHeaderRow(title = stringResource(R.string.browse_genres))
                                 Spacer(modifier = Modifier.height(12.dp))
-                                val previews = allPool.mapNotNull { it.posterUrl.ifBlank { null } }
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -597,7 +615,7 @@ fun HomeScreen(
                                     item {
                                         CategoryBannerChip(
                                             label = "Explore All",
-                                            previewImageUrl = previews.getOrNull(0),
+                                            previewImageUrl = genrePreviews.getOrNull(0),
                                             accentColors = listOf(Color(0xFF2B1A16), Color(0xFF16131B)),
                                             onClick = onOpenSearch
                                         )
@@ -605,7 +623,7 @@ fun HomeScreen(
                                     item {
                                         CategoryBannerChip(
                                             label = "Blockbusters",
-                                            previewImageUrl = previews.getOrNull(1),
+                                            previewImageUrl = genrePreviews.getOrNull(1),
                                             accentColors = listOf(Color(0xFF472017), Color(0xFF21161C)),
                                             onClick = { onSelectTab("Movies") }
                                         )
@@ -613,7 +631,7 @@ fun HomeScreen(
                                     item {
                                         CategoryBannerChip(
                                             label = "Asian Dramas",
-                                            previewImageUrl = previews.getOrNull(2),
+                                            previewImageUrl = genrePreviews.getOrNull(2),
                                             accentColors = listOf(Color(0xFF3A1A26), Color(0xFF1B1524)),
                                             onClick = { onSelectTab("Dramas") }
                                         )
@@ -621,7 +639,7 @@ fun HomeScreen(
                                     item {
                                         CategoryBannerChip(
                                             label = "Top Anime",
-                                            previewImageUrl = previews.getOrNull(3),
+                                            previewImageUrl = genrePreviews.getOrNull(3),
                                             accentColors = listOf(Color(0xFF1A2840), Color(0xFF141828)),
                                             onClick = { onSelectTab("Anime") }
                                         )
@@ -629,7 +647,7 @@ fun HomeScreen(
                                     item {
                                         CategoryBannerChip(
                                             label = "Binge Series",
-                                            previewImageUrl = previews.getOrNull(4),
+                                            previewImageUrl = genrePreviews.getOrNull(4),
                                             accentColors = listOf(Color(0xFF132D2A), Color(0xFF121822)),
                                             onClick = { onSelectTab("Series") }
                                         )
@@ -638,12 +656,11 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(24.dp))
                             }
 
-                            // 7. Fresh in Last 24h
                             if (homeState.updates24h.isNotEmpty()) {
                                 item(key = "updates_24h") {
                                     SectionHeaderRow(
-                                        title = "Fresh in Last 24h",
-                                        actionLabel = "See all",
+                                        title = stringResource(R.string.fresh_24h),
+                                        actionLabel = seeAllText,
                                         onActionClick = {
                                             onOpenSection("Fresh in Last 24h", "", homeState.updates24h)
                                         }
@@ -664,11 +681,10 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 8. Dynamic API Sections
                             items(feed.sections, key = { it.id }) { section ->
                                 SectionHeaderRow(
                                     title = section.title,
-                                    actionLabel = "See all",
+                                    actionLabel = seeAllText,
                                     onActionClick = {
                                         onOpenSection(section.title, section.categoryPath, section.items)
                                     }
@@ -692,12 +708,11 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(24.dp))
                             }
 
-                            // 9. Coming Soon Premieres
                             if (feed.upcomingItems.isNotEmpty()) {
                                 item(key = "coming_soon_shelf") {
                                     SectionHeaderRow(
-                                        title = "Coming Soon",
-                                        actionLabel = "See all",
+                                        title = stringResource(R.string.coming_soon),
+                                        actionLabel = seeAllText,
                                         onActionClick = { onSelectTab("Upcoming") }
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -719,13 +734,16 @@ fun HomeScreen(
                                 }
                             }
 
-                            // 10. Bottom "Most Popular" 3-Column Cinema Grid
                             if (allPool.size >= 6) {
                                 item(key = "most_trending_header") {
-                                    SectionHeaderRow(title = "Most Popular")
+                                    SectionHeaderRow(title = stringResource(R.string.most_popular))
                                     Spacer(modifier = Modifier.height(12.dp))
                                 }
-                                items(allPool.take(18).chunked(3)) { rowItems ->
+                                val popularRows = allPool.take(18).chunked(3)
+                                itemsIndexed(
+                                    popularRows,
+                                    key = { idx, row -> "pop_${idx}_${row.firstOrNull()?.id.orEmpty()}" }
+                                ) { _, rowItems ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -736,6 +754,7 @@ fun HomeScreen(
                                             PosterCard(
                                                 item = media,
                                                 onClick = { onOpenMedia(media) },
+                                                cardWidth = null,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -751,209 +770,256 @@ fun HomeScreen(
             }
         }
 
-        // FLOATING FROSTED GLASS TOP HEADER (Brand + Pill Search Bar + Modern Pill Category Switcher)
-        Column(
+        FloatingHomeTopBar(
+            listState = listState,
+            isFullHomeWithHero = isFullHomeWithHero,
+            successFeed = successFeed,
+            selectedTab = homeState.selectedTab,
+            source = preferences.source,
+            onCycleSource = onCycleSource,
+            onOpenSearch = onOpenSearch,
+            onSelectTab = onSelectTab,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+}
+
+@Composable
+private fun FloatingHomeTopBar(
+    listState: LazyListState,
+    isFullHomeWithHero: Boolean,
+    successFeed: HomeFeed?,
+    selectedTab: String,
+    source: ContentSource,
+    onCycleSource: (ContentSource) -> Unit,
+    onOpenSearch: () -> Unit,
+    onSelectTab: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90 }
+    }
+
+    val tickerTitles = remember(successFeed) {
+        val titles = (successFeed?.trendingItems.orEmpty() + successFeed?.banners.orEmpty())
+            .map { it.title }
+            .distinct()
+            .take(10)
+        titles.ifEmpty { listOf("Solo Leveling", "Squid Game", "Demon Slayer", "Avengers: Infinity War") }
+    }
+    var tickerIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tickerTitles) {
+        while (true) {
+            delay(3400)
+            tickerIndex = (tickerIndex + 1) % tickerTitles.size
+        }
+    }
+
+    val sourceLabel = when (source) {
+        ContentSource.ALL -> stringResource(R.string.source_all)
+        ContentSource.MOVIEBOX -> stringResource(R.string.source_s1)
+        ContentSource.MOVIELINKBD -> stringResource(R.string.source_s2)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                if (isScrolled || !isFullHomeWithHero) {
+                    Brush.verticalGradient(
+                        listOf(
+                            ObsidianBackground.copy(alpha = 0.98f),
+                            ObsidianBackground.copy(alpha = 0.92f),
+                            ObsidianBackground.copy(alpha = 0.0f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            ObsidianBackground.copy(alpha = 0.84f),
+                            ObsidianBackground.copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                }
+            )
+            .statusBarsPadding()
+            .padding(top = 8.dp, bottom = 10.dp)
+    ) {
+        Row(
             modifier = Modifier
-                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(
-                    if (isScrolled || !isFullHomeWithHero) {
-                        Brush.verticalGradient(
-                            listOf(
-                                ObsidianBackground.copy(alpha = 0.97f),
-                                ObsidianBackground.copy(alpha = 0.92f),
-                                ObsidianBackground.copy(alpha = 0.0f)
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(
-                                ObsidianBackground.copy(alpha = 0.80f),
-                                ObsidianBackground.copy(alpha = 0.40f),
-                                Color.Transparent
-                            )
-                        )
-                    }
-                )
-                .statusBarsPadding()
-                .padding(top = 8.dp, bottom = 10.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Brand Emblem + Source Switcher + Frosted Glass Capsule Search Bar
+            // Crisp Brand + Readable Server Switcher Pill
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(if (isScrolled) ObsidianCard.copy(alpha = 0.96f) else GlassPillSurface)
+                    .border(
+                        width = 0.9.dp,
+                        color = if (source == ContentSource.ALL) GlassHairline else CinemaCoral.copy(alpha = 0.55f),
+                        shape = CircleShape
+                    )
+                    .clickable {
+                        val next = when (source) {
+                            ContentSource.ALL -> ContentSource.MOVIEBOX
+                            ContentSource.MOVIEBOX -> ContentSource.MOVIELINKBD
+                            ContentSource.MOVIELINKBD -> ContentSource.ALL
+                        }
+                        onCycleSource(next)
+                    }
+                    .padding(start = 5.dp, end = 11.dp)
+                    .testTag("source_switcher_chip"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                val sourcePillLabel = when (preferences.source) {
-                    ContentSource.ALL -> "ALL"
-                    ContentSource.MOVIEBOX -> "S1"
-                    ContentSource.MOVIELINKBD -> "S2"
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.cinenova_logo),
+                    contentDescription = "CineNova",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .border(0.75.dp, GlassHairline, CircleShape)
+                )
                 Box(
                     modifier = Modifier
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            val next = when (preferences.source) {
-                                ContentSource.ALL -> ContentSource.MOVIEBOX
-                                ContentSource.MOVIEBOX -> ContentSource.MOVIELINKBD
-                                ContentSource.MOVIELINKBD -> ContentSource.ALL
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when (source) {
+                                ContentSource.ALL -> LiveEmerald
+                                ContentSource.MOVIEBOX -> CinemaCoral
+                                ContentSource.MOVIELINKBD -> CinemaAmber
                             }
-                            onCycleSource(next)
-                        }
-                        .testTag("source_switcher_chip"),
-                    contentAlignment = Alignment.Center
+                        )
+                )
+                Text(
+                    text = sourceLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1
+                )
+            }
+
+            // Frosted Glass Search Pill
+            Surface(
+                shape = CircleShape,
+                color = if (isScrolled) ObsidianCard.copy(alpha = 0.96f) else GlassPillSurface,
+                border = BorderStroke(
+                    width = 0.9.dp,
+                    color = if (isScrolled) GlassHairline else Color.White.copy(alpha = 0.20f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clickable(onClick = onOpenSearch)
+                    .testTag("home_search_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 13.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.cinedor_logo),
-                        contentDescription = "CineDrop source switcher ($sourcePillLabel)",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(0.9.dp, GlassHairline, RoundedCornerShape(10.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.search_action),
+                        tint = CinemaPeach,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        AnimatedContent(
+                            targetState = tickerTitles[tickerIndex % tickerTitles.size],
+                            transitionSpec = {
+                                (slideInVertically { it } + fadeIn()) togetherWith
+                                    (slideOutVertically { -it } + fadeOut())
+                            },
+                            label = "search_ticker"
+                        ) { currentTitle ->
+                            Text(
+                                text = currentTitle,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = TextPrimary.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .clip(CircleShape)
-                            .background(
-                                when (preferences.source) {
-                                    ContentSource.MOVIELINKBD -> CinedorViolet
-                                    ContentSource.MOVIEBOX -> CinedorMagenta
-                                    ContentSource.ALL -> ObsidianSurfaceVariant
-                                }
-                            )
-                            .border(0.6.dp, ObsidianBackground, CircleShape)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .background(Brush.horizontalGradient(CinemaGradientColors))
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = sourcePillLabel,
+                            text = stringResource(R.string.search_action),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 7.5.sp,
-                                lineHeight = 8.5.sp
+                                fontSize = 11.sp
                             ),
-                            color = if (preferences.source == ContentSource.ALL) TextPrimary else ObsidianBackground
+                            color = ObsidianBackground
                         )
-                    }
-                }
-
-                // Modern Frosted Glass Pill Search Bar
-                Surface(
-                    shape = CircleShape,
-                    color = if (isScrolled) ObsidianCard.copy(alpha = 0.96f) else GlassPillSurface,
-                    border = BorderStroke(
-                        width = 0.9.dp,
-                        color = if (isScrolled) GlassHairline else Color.White.copy(alpha = 0.22f)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clickable(onClick = onOpenSearch)
-                        .testTag("home_search_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 14.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search",
-                            tint = CinedorPink,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(9.dp))
-                        Box(modifier = Modifier.weight(1f)) {
-                            AnimatedContent(
-                                targetState = tickerTitles[tickerIndex % tickerTitles.size],
-                                transitionSpec = {
-                                    (slideInVertically { it } + fadeIn()) togetherWith
-                                        (slideOutVertically { -it } + fadeOut())
-                                },
-                                label = "search_ticker"
-                            ) { currentTitle ->
-                                Text(
-                                    text = currentTitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
-                                    color = TextPrimary.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Brush.horizontalGradient(CinedorGradientColors))
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Search",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 11.5.sp
-                                ),
-                                color = ObsidianBackground
-                            )
-                        }
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-            // Row 2: Sleek Frosted Pill Category Switcher
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(HomeTopTabs) { (tabKey, displayLabel) ->
-                    val selected = homeState.selectedTab == tabKey
-                    val pillBg by animateColorAsState(
-                        targetValue = if (selected) {
-                            TextPrimary
-                        } else if (isScrolled) {
-                            ObsidianCard.copy(alpha = 0.9f)
-                        } else {
-                            Color(0x8810131C)
-                        },
-                        label = "tab_bg_$tabKey"
-                    )
-                    val labelColor by animateColorAsState(
-                        targetValue = if (selected) ObsidianBackground else TextPrimary.copy(alpha = 0.85f),
-                        label = "tab_fg_$tabKey"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(pillBg)
-                            .border(
-                                width = 0.8.dp,
-                                color = if (selected) TextPrimary else GlassSoftRim,
-                                shape = CircleShape
-                            )
-                            .clickable { onSelectTab(tabKey) }
-                            .padding(horizontal = 15.dp, vertical = 7.dp)
-                            .testTag("home_tab_${tabKey.lowercase().replace(" ", "_")}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = displayLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                fontSize = 13.sp
-                            ),
-                            color = labelColor
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(HomeTopTabs) { (tabKey, labelRes) ->
+                val selected = selectedTab == tabKey
+                val label = stringResource(labelRes)
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) {
+                        TextPrimary
+                    } else if (isScrolled) {
+                        ObsidianCard.copy(alpha = 0.92f)
+                    } else {
+                        ObsidianSurfaceVariant.copy(alpha = 0.68f)
+                    },
+                    label = "tab_bg_$tabKey"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (selected) ObsidianBackground else TextPrimary.copy(alpha = 0.88f),
+                    label = "tab_fg_$tabKey"
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .border(
+                            width = 0.8.dp,
+                            color = if (selected) TextPrimary else GlassSoftRim,
+                            shape = CircleShape
                         )
-                    }
+                        .clickable { onSelectTab(tabKey) }
+                        .padding(horizontal = 15.dp, vertical = 7.dp)
+                        .testTag("home_tab_${tabKey.lowercase().replace(" ", "_")}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                            fontSize = 13.sp
+                        ),
+                        color = labelColor
+                    )
                 }
             }
         }
@@ -976,12 +1042,10 @@ private fun ModernSubFilterRow(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(
-                        if (isSelected) CinedorTintedSurface else ObsidianCard
-                    )
+                    .background(if (isSelected) CinemaTintedSurface else ObsidianCard)
                     .border(
                         width = 0.8.dp,
-                        color = if (isSelected) CinemaCoral.copy(alpha = 0.65f) else GlassSoftRim,
+                        color = if (isSelected) CinemaCoral.copy(alpha = 0.68f) else GlassSoftRim,
                         shape = CircleShape
                     )
                     .clickable { onSelect(tab) }
@@ -993,7 +1057,7 @@ private fun ModernSubFilterRow(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.5.sp
                     ),
-                    color = if (isSelected) CinedorPink else TextSecondary
+                    color = if (isSelected) CinemaPeach else TextSecondary
                 )
             }
         }

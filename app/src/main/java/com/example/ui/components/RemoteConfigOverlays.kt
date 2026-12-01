@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -83,13 +85,13 @@ import com.example.data.model.ApiStatusInfo
 import com.example.data.model.ContentSource
 import com.example.data.remote.RemoteAppConfig
 import com.example.data.remote.RemoteConfigRepository
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
+import com.example.ui.theme.CinemaTintedSurface
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CinedorMagenta
-import com.example.ui.theme.CinedorPink
-import com.example.ui.theme.CinedorTintedSurface
-import com.example.ui.theme.CinedorViolet
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
@@ -130,7 +132,7 @@ fun RemoteNoticeBanner(
             .border(
                 width = 1.dp,
                 brush = Brush.horizontalGradient(
-                    listOf(CinedorViolet.copy(alpha = 0.7f), CinedorPink.copy(alpha = 0.7f))
+                    listOf(CinemaAmber.copy(alpha = 0.7f), CinemaPeach.copy(alpha = 0.7f))
                 ),
                 shape = RoundedCornerShape(16.dp)
             )
@@ -141,7 +143,7 @@ fun RemoteNoticeBanner(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(CinedorTintedSurface.copy(alpha = 0.55f), ObsidianCard)
+                        listOf(CinemaTintedSurface.copy(alpha = 0.55f), ObsidianCard)
                     )
                 )
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
@@ -151,7 +153,7 @@ fun RemoteNoticeBanner(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(CinedorGradientColors)),
+                    .background(Brush.linearGradient(CinemaGradientColors)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -168,7 +170,7 @@ fun RemoteNoticeBanner(
                 Text(
                     text = config.noticeTitle,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = CinedorPink,
+                    color = CinemaPeach,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -185,7 +187,7 @@ fun RemoteNoticeBanner(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(CinedorViolet.copy(alpha = 0.22f))
+                            .background(CinemaAmber.copy(alpha = 0.22f))
                             .clickable { openExternalHttpsUrl(context, config.noticeActionUrl) }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -194,12 +196,12 @@ fun RemoteNoticeBanner(
                         Text(
                             text = config.noticeActionLabel.ifBlank { "Open Link" },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CinedorMagenta
+                            color = CinemaCoral
                         )
                         Icon(
                             imageVector = CinedorIcons.OpenInNew,
                             contentDescription = null,
-                            tint = CinedorMagenta,
+                            tint = CinemaCoral,
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -243,7 +245,7 @@ fun RemoteUpdateDialog(
                 .fillMaxWidth()
                 .border(
                     width = 1.2.dp,
-                    brush = Brush.linearGradient(CinedorGradientColors),
+                    brush = Brush.linearGradient(CinemaGradientColors),
                     shape = RoundedCornerShape(24.dp)
                 )
                 .testTag("remote_update_dialog")
@@ -256,7 +258,7 @@ fun RemoteUpdateDialog(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.linearGradient(CinedorGradientColors)),
+                        .background(Brush.linearGradient(CinemaGradientColors)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -272,14 +274,14 @@ fun RemoteUpdateDialog(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(CinedorTintedSurface)
-                        .border(1.dp, CinedorMagenta.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .background(CinemaTintedSurface)
+                        .border(1.dp, CinemaCoral.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME} → v${config.latestVersionName}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = CinedorPink
+                        color = CinemaPeach
                     )
                 }
 
@@ -307,7 +309,7 @@ fun RemoteUpdateDialog(
                     onClick = { openExternalHttpsUrl(context, config.updateUrl) },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CinedorPink,
+                        containerColor = CinemaPeach,
                         contentColor = ObsidianBackground
                     ),
                     modifier = Modifier
@@ -358,6 +360,7 @@ fun MaintenanceOverlayScreen(
     onOpenSecretControl: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var tapCount by remember { mutableIntStateOf(0) }
     var lastTapMs by remember { mutableLongStateOf(0L) }
 
@@ -379,7 +382,7 @@ fun MaintenanceOverlayScreen(
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
-                        listOf(CinedorViolet.copy(alpha = 0.6f), ObsidianBorder, CinedorPink.copy(alpha = 0.6f))
+                        listOf(CinemaAmber.copy(alpha = 0.6f), ObsidianBorder, CinemaPeach.copy(alpha = 0.6f))
                     ),
                     shape = RoundedCornerShape(24.dp)
                 )
@@ -393,7 +396,7 @@ fun MaintenanceOverlayScreen(
                         .size(72.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(ObsidianBackground)
-                        .border(1.5.dp, Brush.linearGradient(CinedorGradientColors), RoundedCornerShape(20.dp))
+                        .border(1.5.dp, Brush.linearGradient(CinemaGradientColors), RoundedCornerShape(20.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -403,6 +406,7 @@ fun MaintenanceOverlayScreen(
                             lastTapMs = now
                             if (tapCount >= 7) {
                                 tapCount = 0
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onOpenSecretControl()
                             }
                         }
@@ -410,7 +414,7 @@ fun MaintenanceOverlayScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.cinedor_logo),
+                        painter = painterResource(id = R.drawable.cinenova_logo),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -467,7 +471,7 @@ fun MaintenanceOverlayScreen(
                     enabled = !isRefreshing,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CinedorMagenta,
+                        containerColor = CinemaCoral,
                         contentColor = ObsidianBackground
                     ),
                     modifier = Modifier
@@ -496,7 +500,7 @@ fun MaintenanceOverlayScreen(
                     OutlinedButton(
                         onClick = onOpenOfflineDownloads,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CinedorPink),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CinemaPeach),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -523,12 +527,12 @@ fun MaintenanceOverlayScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text(config.supportLabel, color = CinedorViolet, fontWeight = FontWeight.SemiBold)
+                        Text(config.supportLabel, color = CinemaAmber, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = CinedorIcons.OpenInNew,
                             contentDescription = null,
-                            tint = CinedorViolet,
+                            tint = CinemaAmber,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -553,10 +557,10 @@ fun SecretControlBottomSheet(
     onUpdateApiKey: (String) -> Unit,
     onPingEngine: () -> Unit
 ) {
-    var configUrlDraft by remember(preferences.remoteConfigUrl) {
+    var configUrlDraft by remember {
         mutableStateOf(preferences.remoteConfigUrl.ifBlank { RemoteConfigRepository.DEFAULT_CONFIG_URL })
     }
-    var apiKeyDraft by remember(preferences.customApiKey) {
+    var apiKeyDraft by remember {
         mutableStateOf(preferences.customApiKey)
     }
     var revealKey by remember { mutableStateOf(false) }
@@ -590,7 +594,7 @@ fun SecretControlBottomSheet(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.linearGradient(CinedorGradientColors)),
+                            .background(Brush.linearGradient(CinemaGradientColors)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -617,13 +621,13 @@ fun SecretControlBottomSheet(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isDualSiteActive) LiveEmerald.copy(alpha = 0.16f) else CinedorViolet.copy(alpha = 0.16f))
+                        .background(if (isDualSiteActive) LiveEmerald.copy(alpha = 0.16f) else CinemaAmber.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = if (isDualSiteActive) "DUAL-SITE" else "DIRECT",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (isDualSiteActive) LiveEmerald else CinedorViolet
+                        color = if (isDualSiteActive) LiveEmerald else CinemaAmber
                     )
                 }
             }
@@ -700,11 +704,11 @@ fun SecretControlBottomSheet(
                         singleLine = true,
                         label = { Text("Raw config.json URL (https://)") },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CinedorMagenta,
+                            focusedBorderColor = CinemaCoral,
                             unfocusedBorderColor = ObsidianBorder,
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
-                            focusedLabelColor = CinedorMagenta,
+                            focusedLabelColor = CinemaCoral,
                             unfocusedLabelColor = TextSecondary
                         ),
                         modifier = Modifier
@@ -720,7 +724,7 @@ fun SecretControlBottomSheet(
                             onClick = { onUpdateRemoteConfigUrl(configUrlDraft) },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CinedorMagenta,
+                                containerColor = CinemaCoral,
                                 contentColor = ObsidianBackground
                             ),
                             modifier = Modifier
@@ -733,7 +737,6 @@ fun SecretControlBottomSheet(
                         OutlinedButton(
                             onClick = {
                                 configUrlDraft = RemoteConfigRepository.DEFAULT_CONFIG_URL
-                                onUpdateRemoteConfigUrl("")
                             },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.height(48.dp)
@@ -752,13 +755,13 @@ fun SecretControlBottomSheet(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = CinedorPink
+                                    color = CinemaPeach
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(R.string.sync_remote_config),
-                                    tint = CinedorPink
+                                    tint = CinemaPeach
                                 )
                             }
                         }
@@ -787,7 +790,7 @@ fun SecretControlBottomSheet(
                         )
                         if (preferences.hasLocalSourceOverride) {
                             TextButton(onClick = onFollowRemoteSource) {
-                                Text("Follow Remote", color = CinedorMagenta, fontSize = 12.sp)
+                                Text("Follow Remote", color = CinemaCoral, fontSize = 12.sp)
                             }
                         }
                     }
@@ -800,8 +803,8 @@ fun SecretControlBottomSheet(
                                 onClick = { onUpdateSource(src) },
                                 label = { Text(src.label) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CinedorTintedSurface,
-                                    selectedLabelColor = CinedorPink,
+                                    selectedContainerColor = CinemaTintedSurface,
+                                    selectedLabelColor = CinemaPeach,
                                     containerColor = ObsidianSurface,
                                     labelColor = TextSecondary
                                 ),
@@ -809,7 +812,7 @@ fun SecretControlBottomSheet(
                                     enabled = true,
                                     selected = selected,
                                     borderColor = ObsidianBorder,
-                                    selectedBorderColor = CinedorMagenta
+                                    selectedBorderColor = CinemaCoral
                                 )
                             )
                         }
@@ -849,11 +852,11 @@ fun SecretControlBottomSheet(
                             Icon(
                                 imageVector = CinedorIcons.Speed,
                                 contentDescription = null,
-                                tint = CinedorPink,
+                                tint = CinemaPeach,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.ping_engine), color = CinedorPink)
+                            Text(stringResource(R.string.ping_engine), color = CinemaPeach)
                         }
                     }
                 }
@@ -905,7 +908,7 @@ fun SecretControlBottomSheet(
                             }
                         },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CinedorMagenta,
+                            focusedBorderColor = CinemaCoral,
                             unfocusedBorderColor = ObsidianBorder,
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary
@@ -922,7 +925,7 @@ fun SecretControlBottomSheet(
                             onClick = { onUpdateApiKey(apiKeyDraft) },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CinedorPink,
+                                containerColor = CinemaPeach,
                                 contentColor = ObsidianBackground
                             ),
                             modifier = Modifier
@@ -962,10 +965,10 @@ private fun StatusMiniPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) CinedorTintedSurface else ObsidianSurface)
+            .background(if (active) CinemaTintedSurface else ObsidianSurface)
             .border(
                 width = 1.dp,
-                color = if (active) CinedorPink.copy(alpha = 0.6f) else ObsidianBorder,
+                color = if (active) CinemaPeach.copy(alpha = 0.6f) else ObsidianBorder,
                 shape = RoundedCornerShape(8.dp)
             )
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -977,7 +980,7 @@ private fun StatusMiniPill(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.5.sp
             ),
-            color = if (active) CinedorPink else TextSecondary,
+            color = if (active) CinemaPeach else TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

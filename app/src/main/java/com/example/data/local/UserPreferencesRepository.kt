@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.ContentLanguage
@@ -19,7 +20,11 @@ data class UserPreferences(
     val customApiKey: String = "",
     val remoteConfigUrl: String = "",
     val hasLocalSourceOverride: Boolean = false,
-    val recentSearches: List<String> = emptyList()
+    val recentSearches: List<String> = emptyList(),
+    val preferredQuality: String = "Auto",
+    val wifiOnlyDownloads: Boolean = false,
+    val autoPlayNextEpisode: Boolean = true,
+    val subtitleScale: Float = 1.0f
 )
 
 class UserPreferencesRepository(context: Context) {
@@ -33,6 +38,10 @@ class UserPreferencesRepository(context: Context) {
         val REMOTE_CONFIG_URL = stringPreferencesKey("remote_config_url")
         val HAS_LOCAL_SOURCE_OVERRIDE = booleanPreferencesKey("has_local_source_override")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_list")
+        val PREFERRED_QUALITY = stringPreferencesKey("preferred_quality")
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next_episode")
+        val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -49,7 +58,11 @@ class UserPreferencesRepository(context: Context) {
             customApiKey = prefs[Keys.CUSTOM_API_KEY].orEmpty(),
             remoteConfigUrl = prefs[Keys.REMOTE_CONFIG_URL].orEmpty(),
             hasLocalSourceOverride = prefs[Keys.HAS_LOCAL_SOURCE_OVERRIDE] ?: false,
-            recentSearches = parsedRecent
+            recentSearches = parsedRecent,
+            preferredQuality = prefs[Keys.PREFERRED_QUALITY].orEmpty().ifBlank { "Auto" },
+            wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
+            autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+            subtitleScale = (prefs[Keys.SUBTITLE_SCALE] ?: 1.0f).coerceIn(0.75f, 1.5f)
         )
     }
 
@@ -70,6 +83,22 @@ class UserPreferencesRepository(context: Context) {
 
     suspend fun setSafeMode(enabled: Boolean) {
         dataStore.edit { it[Keys.SAFE_MODE] = enabled }
+    }
+
+    suspend fun setPreferredQuality(quality: String) {
+        dataStore.edit { it[Keys.PREFERRED_QUALITY] = quality.ifBlank { "Auto" } }
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        dataStore.edit { it[Keys.WIFI_ONLY_DOWNLOADS] = enabled }
+    }
+
+    suspend fun setAutoPlayNextEpisode(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    }
+
+    suspend fun setSubtitleScale(scale: Float) {
+        dataStore.edit { it[Keys.SUBTITLE_SCALE] = scale.coerceIn(0.75f, 1.5f) }
     }
 
     suspend fun setCustomApiKey(apiKey: String) {

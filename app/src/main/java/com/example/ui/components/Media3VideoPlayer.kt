@@ -15,6 +15,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,14 +81,18 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.example.R
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
 import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.MovieBoxDirectClient
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinemaCoral
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CrimsonPrimary
+import com.example.ui.theme.GlassHairline
+import com.example.ui.theme.GlassPillSurface
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -401,6 +407,47 @@ private fun describePlaybackError(error: PlaybackException): Triple<String, Stri
     }
 }
 
+private fun buildConfiguredMediaItem(
+    activeProfile: PlaybackProfile,
+    stream: StreamOption,
+    caption: CaptionTrack?
+): MediaItem {
+    val itemBuilder = MediaItem.Builder().setUri(Uri.parse(activeProfile.url))
+    when {
+        stream.format.equals("HLS", ignoreCase = true) ||
+            activeProfile.url.contains(".m3u8", ignoreCase = true) ||
+            activeProfile.url.contains("/hls/", ignoreCase = true) -> {
+            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        stream.format.equals("DASH", ignoreCase = true) ||
+            activeProfile.url.contains(".mpd", ignoreCase = true) -> {
+            itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+        }
+    }
+    if (caption != null && caption.url.isNotBlank()) {
+        val capUrl = caption.url.trim()
+        val isSupportedUri = capUrl.startsWith("http", ignoreCase = true) ||
+            capUrl.startsWith("file://", ignoreCase = true) ||
+            capUrl.startsWith("content://", ignoreCase = true)
+        if (isSupportedUri) {
+            val mime = when {
+                capUrl.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                capUrl.contains(".ass", ignoreCase = true) ||
+                    capUrl.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(capUrl))
+                .setMimeType(mime)
+                .setLanguage(caption.language)
+                .setLabel(caption.label)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            itemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
+        }
+    }
+    return itemBuilder.build()
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun CinePulseVideoPlayer(
@@ -415,11 +462,15 @@ fun CinePulseVideoPlayer(
     onToggleFullscreen: () -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
-    onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
+    onProgressUpdate: (positionMs: Long, durationMs: Long, force: Boolean) -> Unit,
     onStreamExhausted: (StreamOption, Int?) -> Boolean = { _, _ -> false },
     onRefreshStream: () -> Unit = {},
     hasNextEpisode: Boolean = false,
     onNextEpisode: () -> Unit = {},
+    subtitleScale: Float = 1.0f,
+    autoPlayNextEpisode: Boolean = true,
+    isInPipMode: Boolean = false,
+    onEnterPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -427,34 +478,39 @@ fun CinePulseVideoPlayer(
     val latestOnStreamExhausted by rememberUpdatedState(onStreamExhausted)
     val latestOnRefreshStream by rememberUpdatedState(onRefreshStream)
     val latestOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
+    val latestOnNextEpisode by rememberUpdatedState(onNextEpisode)
+    val latestIsInPipMode by rememberUpdatedState(isInPipMode)
 
     val profiles = remember(stream.url, stream.headers) { buildPlaybackProfiles(stream) }
 
     var profileIndex by remember(stream.url) { mutableIntStateOf(0) }
     var captionBypassed by remember(stream.url, caption?.url) { mutableStateOf(false) }
     var retryNonce by remember(stream.url) { mutableIntStateOf(0) }
-    var isBuffering by remember(stream.url, profileIndex, captionBypassed, retryNonce) { mutableStateOf(true) }
+    var isBuffering by remember(stream.url, profileIndex, retryNonce) { mutableStateOf(true) }
     var isPlaying by remember(stream.url, profileIndex, retryNonce) { mutableStateOf(true) }
+    var isEnded by remember(stream.url, profileIndex, retryNonce) { mutableStateOf(false) }
+    var nextEpisodeCountdownSec by remember(stream.url) { mutableIntStateOf(0) }
     var currentPositionMs by remember(stream.url) { mutableLongStateOf(initialPositionMs.coerceAtLeast(0L)) }
     var bufferedPositionMs by remember(stream.url) { mutableLongStateOf(0L) }
     var durationMs by remember(stream.url) { mutableLongStateOf(0L) }
-    var playbackError by remember(stream.url, profileIndex, captionBypassed, retryNonce) {
+    var playbackError by remember(stream.url, profileIndex, retryNonce) {
         mutableStateOf<Triple<String, String, Int?>?>(null)
     }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
-    var isTempBoosted by remember { mutableStateOf(false) }
+    var isTempBoosted by remember(stream.url) { mutableStateOf(false) }
     var resizeOption by remember { mutableStateOf(VideoResizeOption.FIT) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSec by remember { mutableIntStateOf(0) }
-    var preservedPositionMs by remember(initialPositionMs) { mutableLongStateOf(initialPositionMs) }
+    var preservedPositionMs by remember(stream.url) { mutableLongStateOf(initialPositionMs.coerceAtLeast(0L)) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val speeds = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     val activeProfile = profiles[profileIndex.coerceIn(0, profiles.lastIndex)]
     val isWebViewMode = activeProfile.engine == TransportEngine.CHROMIUM_WEBVIEW
     val effectiveCaption = if (captionBypassed) null else caption
+    val latestEffectiveCaption by rememberUpdatedState(effectiveCaption)
 
-    val exoPlayer = remember(stream.url, effectiveCaption?.url, profileIndex, retryNonce, isWebViewMode) {
+    val exoPlayer = remember(stream.url, profileIndex, retryNonce, isWebViewMode) {
         if (isWebViewMode) {
             null
         } else {
@@ -518,10 +574,10 @@ fun CinePulseVideoPlayer(
                 .setLoadErrorHandlingPolicy(CinedorLoadErrorHandlingPolicy())
             val fastLoadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    15_000, // minBufferMs
-                    50_000, // maxBufferMs
-                    500,    // bufferForPlaybackMs — MovieBox-grade instant ~0.5s first frame!
-                    1_200   // bufferForPlaybackAfterRebufferMs
+                    15_000,
+                    50_000,
+                    500,
+                    1_200
                 )
                 .build()
 
@@ -530,35 +586,8 @@ fun CinePulseVideoPlayer(
                 .setLoadControl(fastLoadControl)
                 .build()
                 .apply {
-                    val itemBuilder = MediaItem.Builder().setUri(Uri.parse(activeProfile.url))
-                    when {
-                        stream.format.equals("HLS", ignoreCase = true) ||
-                            activeProfile.url.contains(".m3u8", ignoreCase = true) ||
-                            activeProfile.url.contains("/hls/", ignoreCase = true) -> {
-                            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                        }
-                        stream.format.equals("DASH", ignoreCase = true) ||
-                            activeProfile.url.contains(".mpd", ignoreCase = true) -> {
-                            itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-                        }
-                    }
-                    if (effectiveCaption != null && effectiveCaption.url.startsWith("http")) {
-                        val mime = when {
-                            effectiveCaption.url.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-                            effectiveCaption.url.contains(".ass", ignoreCase = true) ||
-                                effectiveCaption.url.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
-                            else -> MimeTypes.APPLICATION_SUBRIP
-                        }
-                        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(effectiveCaption.url))
-                            .setMimeType(mime)
-                            .setLanguage(effectiveCaption.language)
-                            .setLabel(effectiveCaption.label)
-                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                            .build()
-                        itemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
-                    }
-                    setMediaItem(itemBuilder.build())
-                    val seekTarget = preservedPositionMs.coerceAtLeast(initialPositionMs)
+                    setMediaItem(buildConfiguredMediaItem(activeProfile, stream, effectiveCaption))
+                    val seekTarget = preservedPositionMs
                     if (seekTarget > 0L) {
                         seekTo(seekTarget)
                     }
@@ -569,6 +598,43 @@ fun CinePulseVideoPlayer(
         }
     }
 
+    // In-place caption switching without tearing down ExoPlayer
+    var initialCaptionBound by remember(exoPlayer) { mutableStateOf(false) }
+    LaunchedEffect(exoPlayer, effectiveCaption?.url) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        if (!initialCaptionBound) {
+            initialCaptionBound = true
+            return@LaunchedEffect
+        }
+        val resumeAt = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        player.setMediaItem(buildConfiguredMediaItem(activeProfile, stream, effectiveCaption), resumeAt)
+        player.playWhenReady = wasPlaying
+        player.prepare()
+    }
+
+    // Clear temporary 2x hold boost if playback error interrupts gesture
+    LaunchedEffect(playbackError) {
+        if (playbackError != null && isTempBoosted) {
+            isTempBoosted = false
+            exoPlayer?.playbackParameters = PlaybackParameters(playbackSpeed)
+        }
+    }
+
+    // Auto-Play Next Episode countdown when current episode ends
+    LaunchedEffect(isEnded, hasNextEpisode, autoPlayNextEpisode) {
+        if (isEnded && hasNextEpisode && autoPlayNextEpisode) {
+            for (sec in 5 downTo 1) {
+                nextEpisodeCountdownSec = sec
+                delay(1000L)
+            }
+            nextEpisodeCountdownSec = 0
+            latestOnNextEpisode()
+        } else {
+            nextEpisodeCountdownSec = 0
+        }
+    }
+
     DisposableEffect(exoPlayer) {
         if (exoPlayer == null) {
             return@DisposableEffect onDispose { }
@@ -576,6 +642,7 @@ fun CinePulseVideoPlayer(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                isEnded = state == Player.STATE_ENDED
                 if (state == Player.STATE_READY) {
                     playbackError = null
                     val dur = exoPlayer.duration
@@ -593,15 +660,15 @@ fun CinePulseVideoPlayer(
                 val detailed = describePlaybackError(error)
                 Log.w(PLAYER_TAG, "Playback error on ${activeProfile.name} (${stream.url}): HTTP=$httpCode ${detailed.first}")
 
-                // Bypass subtitle if the error came from the caption track itself
-                val failedOnCaption = effectiveCaption != null &&
-                    (failedUrl == effectiveCaption.url || (httpCode !in setOf(426, 428, 429) && failedUrl != activeProfile.url))
-                if (effectiveCaption != null && !captionBypassed && failedOnCaption) {
+                val currentCap = latestEffectiveCaption
+                val failedOnCaption = currentCap != null &&
+                    !failedUrl.isNullOrBlank() &&
+                    failedUrl.equals(currentCap.url, ignoreCase = true)
+                if (currentCap != null && !captionBypassed && failedOnCaption) {
                     captionBypassed = true
                     return
                 }
 
-                // Rotate across Chrome-H1 -> Native-HTTP -> Global-CDN -> Direct-H2 -> Chromium WebView!
                 if ((httpCode == null || httpCode in setOf(426, 428, 429, 403, 401, 502, 503)) &&
                     profileIndex < profiles.lastIndex
                 ) {
@@ -609,7 +676,6 @@ fun CinePulseVideoPlayer(
                     return
                 }
 
-                // Switch to an alternate host/mirror if available
                 if (latestOnStreamExhausted(stream, httpCode)) {
                     return
                 }
@@ -622,7 +688,12 @@ fun CinePulseVideoPlayer(
         exoPlayer.addListener(listener)
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
+            if (event == Lifecycle.Event.ON_PAUSE && !latestIsInPipMode) {
+                val pos = exoPlayer.currentPosition
+                val dur = exoPlayer.duration
+                if (dur > 0L && pos > 0L) {
+                    latestOnProgressUpdate(pos, dur, true)
+                }
                 exoPlayer.pause()
             }
         }
@@ -635,7 +706,7 @@ fun CinePulseVideoPlayer(
                 preservedPositionMs = pos
             }
             if (dur > 0L && pos > 0L) {
-                latestOnProgressUpdate(pos, dur)
+                latestOnProgressUpdate(pos, dur, true)
             }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
@@ -643,7 +714,6 @@ fun CinePulseVideoPlayer(
         }
     }
 
-    // Smooth 250ms timeline ticker for custom Compose seekbar + 10s watch-history persistence
     LaunchedEffect(exoPlayer) {
         if (exoPlayer == null) return@LaunchedEffect
         var lastSavedAtMs = System.currentTimeMillis()
@@ -657,16 +727,18 @@ fun CinePulseVideoPlayer(
             if (pos > 0L) preservedPositionMs = pos
 
             val now = System.currentTimeMillis()
-            if (exoPlayer.isPlaying && dur > 0L && now - lastSavedAtMs >= 10_000L) {
+            if (exoPlayer.isPlaying && dur > 0L && now - lastSavedAtMs >= 8_000L) {
                 lastSavedAtMs = now
-                latestOnProgressUpdate(pos, dur)
+                latestOnProgressUpdate(pos, dur, false)
             }
             delay(250)
         }
     }
 
-    // Smart Sleep Timer countdown — pauses playback gently when time expires
-    LaunchedEffect(sleepTimerMinutes, exoPlayer) {
+    // Independent Sleep Timer (survives caption/quality switches)
+    val latestExoPlayer by rememberUpdatedState(exoPlayer)
+    val latestWebView by rememberUpdatedState(webViewRef)
+    LaunchedEffect(sleepTimerMinutes) {
         if (sleepTimerMinutes <= 0) {
             sleepRemainingSec = 0
             return@LaunchedEffect
@@ -678,8 +750,8 @@ fun CinePulseVideoPlayer(
                 sleepRemainingSec = (sleepRemainingSec - 1).coerceAtLeast(0)
             }
         }
-        exoPlayer?.pause()
-        webViewRef?.evaluateJavascript("var v=document.getElementById('v');if(v){v.pause();}", null)
+        latestExoPlayer?.pause()
+        latestWebView?.evaluateJavascript("var v=document.getElementById('v');if(v){v.pause();}", null)
         sleepTimerMinutes = 0
     }
 
@@ -691,10 +763,11 @@ fun CinePulseVideoPlayer(
             ChromiumFallbackVideoView(
                 streamUrl = activeProfile.url,
                 referer = activeProfile.referer ?: MovieBoxDirectClient.DEFAULT_REFERER,
-                initialPositionMs = preservedPositionMs.coerceAtLeast(initialPositionMs),
+                initialPositionMs = preservedPositionMs,
                 playbackSpeed = playbackSpeed,
                 onWebViewReady = { webViewRef = it },
                 onPlaying = {
+                    isPlaying = true
                     isBuffering = false
                     playbackError = null
                 },
@@ -702,8 +775,10 @@ fun CinePulseVideoPlayer(
                     isBuffering = buffering
                 },
                 onProgress = { posMs, durMs ->
+                    currentPositionMs = posMs
+                    if (durMs > 0L) durationMs = durMs
                     if (posMs > 0L) preservedPositionMs = posMs
-                    if (durMs > 0L && posMs > 0L) latestOnProgressUpdate(posMs, durMs)
+                    if (durMs > 0L && posMs > 0L) latestOnProgressUpdate(posMs, durMs, false)
                 },
                 onError = { errDetail ->
                     Log.w(PLAYER_TAG, "Chromium fallback player failed on ${stream.url}: $errDetail | lastDiag=$lastCdnErrorDiagnostic")
@@ -745,6 +820,7 @@ fun CinePulseVideoPlayer(
                         isFocusable = false
                         resizeMode = targetResizeMode
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -760,6 +836,7 @@ fun CinePulseVideoPlayer(
                     if (view.resizeMode != targetResizeMode) {
                         view.resizeMode = targetResizeMode
                     }
+                    view.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
                 },
                 onRelease = { view ->
                     view.player = null
@@ -774,7 +851,7 @@ fun CinePulseVideoPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 CircularProgressIndicator(
-                    color = CrimsonPrimary,
+                    color = CinemaCoral,
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(38.dp)
                 )
@@ -836,21 +913,21 @@ fun CinePulseVideoPlayer(
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .background(Brush.horizontalGradient(CinedorGradientColors))
+                                    .background(Brush.horizontalGradient(CinemaGradientColors))
                                     .padding(horizontal = 16.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = if (needsFreshLink) "Refresh stream" else "Retry playback",
-                                    tint = TextPrimary,
+                                    tint = ObsidianBackground,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (needsFreshLink) "Refresh Stream" else "Retry",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary
+                                    color = ObsidianBackground
                                 )
                             }
                         }
@@ -859,8 +936,8 @@ fun CinePulseVideoPlayer(
             }
         }
 
-        // Smart Cinema Controls Overlay (Brightness/Sound Swipes, 2x Hold, Seek Gesture, Smart Settings)
-        if (!isWebViewMode && playbackError == null && exoPlayer != null) {
+        // Smart Cinema Controls Overlay (hidden automatically in Picture-in-Picture mode)
+        if (!isWebViewMode && playbackError == null && exoPlayer != null && !isInPipMode) {
             CinedorPlayerControlsOverlay(
                 title = title,
                 isPlaying = isPlaying,
@@ -877,10 +954,11 @@ fun CinePulseVideoPlayer(
                 streams = streams,
                 selectedStream = stream,
                 captions = captions,
-                selectedCaption = caption,
+                selectedCaption = effectiveCaption,
                 onBack = onBack,
                 onTogglePlayPause = {
                     if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                        isEnded = false
                         exoPlayer.seekTo(0L)
                         exoPlayer.play()
                     } else if (exoPlayer.isPlaying) {
@@ -921,10 +999,14 @@ fun CinePulseVideoPlayer(
                 onNextEpisode = onNextEpisode,
                 onToggleFullscreen = onToggleFullscreen,
                 onSelectStream = onSelectStream,
-                onSelectCaption = onSelectCaption,
+                onSelectCaption = { track ->
+                    captionBypassed = false
+                    onSelectCaption(track)
+                },
+                onEnterPip = onEnterPip,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (isWebViewMode && playbackError == null) {
+        } else if (isWebViewMode && playbackError == null && !isInPipMode) {
             // Minimal unobtrusive back + speed + fullscreen bar when Chromium HTML5 fallback is active
             IconButton(
                 onClick = onBack,
@@ -1011,6 +1093,55 @@ fun CinePulseVideoPlayer(
                 )
             }
         }
+
+        if (nextEpisodeCountdownSec > 0 && !isInPipMode && playbackError == null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = if (isFullscreen) 64.dp else 54.dp)
+                    .clip(CircleShape)
+                    .background(GlassPillSurface)
+                    .border(0.9.dp, CinemaCoral.copy(alpha = 0.75f), CircleShape)
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Next episode in ${nextEpisodeCountdownSec}s",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(CinemaGradientColors))
+                        .clickable {
+                            isEnded = false
+                            nextEpisodeCountdownSec = 0
+                            latestOnNextEpisode()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Play Now",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianBackground
+                    )
+                }
+                Text(
+                    text = "Cancel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            isEnded = false
+                            nextEpisodeCountdownSec = 0
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1041,7 +1172,7 @@ private fun ChromiumFallbackVideoView(
     val latestOnProgress by rememberUpdatedState(onProgress)
     val latestOnError by rememberUpdatedState(onError)
 
-    var holderWebView by remember { mutableStateOf<WebView?>(null) }
+    val holderRef = remember { arrayOfNulls<WebView>(1) }
 
     val safeBaseUrl = remember(referer) {
         val trimmed = referer.trim()
@@ -1111,9 +1242,9 @@ private fun ChromiumFallbackVideoView(
         """.trimIndent()
     }
 
-    DisposableEffect(lifecycleOwner, holderWebView) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            val wv = holderWebView ?: return@LifecycleEventObserver
+            val wv = holderRef[0] ?: return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     wv.evaluateJavascript("var v=document.getElementById('v');if(v){v.pause();}", null)
@@ -1177,11 +1308,12 @@ private fun ChromiumFallbackVideoView(
                 )
                 tag = streamUrl
                 loadDataWithBaseURL(safeBaseUrl, htmlContent, "text/html", "utf-8", null)
-                holderWebView = this
+                holderRef[0] = this
                 onWebViewReady(this)
             }
         },
         update = { wv ->
+            holderRef[0] = wv
             if (wv.tag != streamUrl) {
                 wv.tag = streamUrl
                 wv.loadDataWithBaseURL(safeBaseUrl, htmlContent, "text/html", "utf-8", null)
@@ -1189,7 +1321,7 @@ private fun ChromiumFallbackVideoView(
         },
         onRelease = { wv ->
             onWebViewReady(null)
-            holderWebView = null
+            holderRef[0] = null
             wv.stopLoading()
             wv.removeJavascriptInterface("CinedorBridge")
             wv.loadUrl("about:blank")

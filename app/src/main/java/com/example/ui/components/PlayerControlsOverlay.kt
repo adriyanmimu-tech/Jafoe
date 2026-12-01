@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,11 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
-import com.example.ui.theme.CinedorEmerald
-import com.example.ui.theme.CinedorGradientColors
+import com.example.ui.theme.CinemaGradientColors
+import com.example.ui.theme.CinemaPeach
 import com.example.ui.theme.CinedorIcons
-import com.example.ui.theme.CinedorPink
 import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -189,6 +190,7 @@ internal fun CinedorPlayerControlsOverlay(
     onToggleFullscreen: () -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onEnterPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -212,7 +214,7 @@ internal fun CinedorPlayerControlsOverlay(
     // Brightness & Volume Smart State
     var brightnessLevel by remember { mutableFloatStateOf(readInitialBrightness(context, activity)) }
     var volumeLevel by remember { mutableFloatStateOf(readNormalizedVolume(audioManager)) }
-    var lastNonZeroVolume by remember { mutableFloatStateOf(volumeLevel.coerceAtLeast(0.45f)) }
+    var lastNonZeroVolume by remember { mutableFloatStateOf(if (volumeLevel > 0.02f) volumeLevel else 0.45f) }
     var activeHudType by remember { mutableStateOf<GestureHudType?>(null) }
     var hudHideTick by remember { mutableIntStateOf(0) }
     var isDraggingVerticalHud by remember { mutableStateOf(false) }
@@ -467,26 +469,33 @@ internal fun CinedorPlayerControlsOverlay(
                                         val fraction = startPos.x / containerWidthPx.toFloat().coerceAtLeast(1f)
                                         when {
                                             fraction < 0.35f -> {
+                                                val canRewind = latestPositionMs > 500L
                                                 latestOnSeekBy(-10_000L)
-                                                if (doubleTapVisible && !doubleTapForward) {
-                                                    doubleTapAccumSec += 10
-                                                } else {
-                                                    doubleTapForward = false
-                                                    doubleTapAccumSec = 10
+                                                if (canRewind) {
+                                                    if (doubleTapVisible && !doubleTapForward) {
+                                                        doubleTapAccumSec += 10
+                                                    } else {
+                                                        doubleTapForward = false
+                                                        doubleTapAccumSec = 10
+                                                    }
+                                                    doubleTapVisible = true
+                                                    doubleTapTick++
                                                 }
-                                                doubleTapVisible = true
-                                                doubleTapTick++
                                             }
                                             fraction > 0.65f -> {
+                                                val dur = latestDurationMs
+                                                val canAdvance = dur <= 0L || latestPositionMs < (dur - 500L)
                                                 latestOnSeekBy(10_000L)
-                                                if (doubleTapVisible && doubleTapForward) {
-                                                    doubleTapAccumSec += 10
-                                                } else {
-                                                    doubleTapForward = true
-                                                    doubleTapAccumSec = 10
+                                                if (canAdvance) {
+                                                    if (doubleTapVisible && doubleTapForward) {
+                                                        doubleTapAccumSec += 10
+                                                    } else {
+                                                        doubleTapForward = true
+                                                        doubleTapAccumSec = 10
+                                                    }
+                                                    doubleTapVisible = true
+                                                    doubleTapTick++
                                                 }
-                                                doubleTapVisible = true
-                                                doubleTapTick++
                                             }
                                             else -> {
                                                 latestOnTogglePlayPause()
@@ -592,7 +601,7 @@ internal fun CinedorPlayerControlsOverlay(
                     interactionTick++
                 },
                 modifier = Modifier
-                    .border(1.dp, CinedorEmerald.copy(alpha = 0.55f), CircleShape)
+                    .border(1.dp, CinemaCoral.copy(alpha = 0.55f), CircleShape)
                     .testTag("player_unlock_button")
             ) {
                 Row(
@@ -603,7 +612,7 @@ internal fun CinedorPlayerControlsOverlay(
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = "Unlock screen",
-                        tint = CinedorEmerald,
+                        tint = CinemaCoral,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -637,6 +646,7 @@ internal fun CinedorPlayerControlsOverlay(
                                 )
                             )
                         )
+                        .then(if (isFullscreen) Modifier.displayCutoutPadding() else Modifier)
                         .padding(
                             start = if (isFullscreen) 14.dp else 6.dp,
                             end = if (isFullscreen) 14.dp else 6.dp,
@@ -777,6 +787,19 @@ internal fun CinedorPlayerControlsOverlay(
                             }
                         }
 
+                        if (onEnterPip != null) {
+                            GlassTopIconButton(
+                                icon = CinedorIcons.PictureInPicture,
+                                contentDescription = "Picture in Picture",
+                                active = false,
+                                onClick = {
+                                    interactionTick++
+                                    onEnterPip()
+                                },
+                                testTag = "player_pip_button"
+                            )
+                        }
+
                         // Lock Controls button
                         GlassTopIconButton(
                             icon = CinedorIcons.LockOpen,
@@ -807,7 +830,7 @@ internal fun CinedorPlayerControlsOverlay(
                 }
 
                 // CENTER TRANSPORT: Luminous Cinema Controls (-10s • Play/Pause • +10s)
-                if (!isBuffering) {
+                if (!isBuffering || !isPlaying) {
                     val sideBtnSize = if (isFullscreen) 54.dp else 44.dp
                     val centerBtnSize = if (isFullscreen) 68.dp else 56.dp
                     Row(
@@ -849,7 +872,7 @@ internal fun CinedorPlayerControlsOverlay(
                                 )
                                 .border(
                                     width = 1.6.dp,
-                                    brush = Brush.linearGradient(CinedorGradientColors),
+                                    brush = Brush.linearGradient(CinemaGradientColors),
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -903,6 +926,7 @@ internal fun CinedorPlayerControlsOverlay(
                                 )
                             )
                         )
+                        .then(if (isFullscreen) Modifier.displayCutoutPadding() else Modifier)
                         .padding(
                             start = if (isFullscreen) 18.dp else 8.dp,
                             end = if (isFullscreen) 14.dp else 6.dp,
@@ -929,13 +953,13 @@ internal fun CinedorPlayerControlsOverlay(
                             if (hasNextEpisode) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = CinedorEmerald.copy(alpha = 0.20f),
+                                    color = CinemaCoral.copy(alpha = 0.20f),
                                     onClick = {
                                         interactionTick++
                                         onNextEpisode()
                                     },
                                     modifier = Modifier
-                                        .border(1.dp, CinedorEmerald.copy(alpha = 0.55f), CircleShape)
+                                        .border(1.dp, CinemaCoral.copy(alpha = 0.55f), CircleShape)
                                         .testTag("player_next_episode_button")
                                 ) {
                                     Row(
@@ -946,12 +970,12 @@ internal fun CinedorPlayerControlsOverlay(
                                         Text(
                                             text = "Next Ep",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = CinedorPink
+                                            color = CinemaPeach
                                         )
                                         Icon(
                                             imageVector = CinedorIcons.SkipNext,
                                             contentDescription = "Next episode",
-                                            tint = CinedorPink,
+                                            tint = CinemaPeach,
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
@@ -1144,11 +1168,11 @@ private fun GlassTopIconButton(
             .size(38.dp)
             .clip(CircleShape)
             .background(
-                if (active) CinedorEmerald.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f)
+                if (active) CinemaCoral.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f)
             )
             .border(
                 width = 1.dp,
-                color = if (active) CinedorEmerald.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                color = if (active) CinemaCoral.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
                 shape = CircleShape
             )
             .testTag(testTag)
@@ -1156,7 +1180,7 @@ private fun GlassTopIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) CinedorPink else Color.White,
+            tint = if (active) CinemaPeach else Color.White,
             modifier = Modifier.size(19.dp)
         )
     }
@@ -1172,12 +1196,12 @@ private fun GlassTopPillButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = if (active) CinedorEmerald.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f),
+        color = if (active) CinemaCoral.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.36f),
         onClick = onClick,
         modifier = Modifier
             .border(
                 width = 1.dp,
-                color = if (active) CinedorEmerald.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                color = if (active) CinemaCoral.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
                 shape = CircleShape
             )
             .testTag(testTag)
@@ -1190,7 +1214,7 @@ private fun GlassTopPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) CinedorPink else Color.White,
+                tint = if (active) CinemaPeach else Color.White,
                 modifier = Modifier.size(16.dp)
             )
             Text(
@@ -1199,7 +1223,7 @@ private fun GlassTopPillButton(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp
                 ),
-                color = if (active) CinedorPink else Color.White,
+                color = if (active) CinemaPeach else Color.White,
                 maxLines = 1
             )
         }
@@ -1219,6 +1243,10 @@ private fun SleekVideoSeekBar(
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestOnScrubStart by rememberUpdatedState(onScrubStart)
+    val latestOnScrubMove by rememberUpdatedState(onScrubMove)
+    val latestOnScrubEnd by rememberUpdatedState(onScrubEnd)
 
     val progressFraction = if (durationMs > 0L) {
         (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -1230,24 +1258,28 @@ private fun SleekVideoSeekBar(
     Box(
         modifier = modifier
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (durationMs <= 0L) return@awaitEachGesture
+                    val dur = latestDurationMs
+                    if (dur <= 0L) return@awaitEachGesture
                     down.consume()
                     dragFraction = (down.position.x / widthPx).coerceIn(0f, 1f)
-                    onScrubStart((dragFraction * durationMs).toLong())
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                            break
+                    latestOnScrubStart((dragFraction * dur).toLong())
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                break
+                            }
+                            change.consume()
+                            dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            latestOnScrubMove((dragFraction * latestDurationMs.coerceAtLeast(1L)).toLong())
                         }
-                        change.consume()
-                        dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                        onScrubMove((dragFraction * durationMs).toLong())
+                    } finally {
+                        latestOnScrubEnd((dragFraction * latestDurationMs.coerceAtLeast(0L)).toLong())
                     }
-                    onScrubEnd((dragFraction * durationMs).toLong())
                 }
             },
         contentAlignment = Alignment.Center
@@ -1286,7 +1318,7 @@ private fun SleekVideoSeekBar(
             val playedWidth = (size.width * progressFraction).coerceIn(0f, size.width)
             if (playedWidth > 0f) {
                 drawRoundRect(
-                    brush = Brush.horizontalGradient(colors = CinedorGradientColors),
+                    brush = Brush.horizontalGradient(colors = CinemaGradientColors),
                     topLeft = Offset(0f, trackTop),
                     size = Size(playedWidth, trackHeight),
                     cornerRadius = corner
@@ -1296,7 +1328,7 @@ private fun SleekVideoSeekBar(
             // Luminous thumb with subtle emerald glow
             val thumbX = playedWidth.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
             drawCircle(
-                color = CinedorEmerald.copy(alpha = if (isScrubbing) 0.42f else 0.24f),
+                color = CinemaCoral.copy(alpha = if (isScrubbing) 0.42f else 0.24f),
                 radius = thumbRadius * if (isScrubbing) 1.8f else 1.45f,
                 center = Offset(thumbX, centerY)
             )

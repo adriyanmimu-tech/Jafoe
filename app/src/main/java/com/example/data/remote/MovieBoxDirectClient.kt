@@ -799,7 +799,7 @@ class MovieBoxDirectClient {
         )
         return ApiStatusInfo(
             isOnline = true,
-            statusText = "CineDrop Direct Active",
+            statusText = "CineNova Direct Active",
             version = "19-API Upstream",
             latencyMs = latency
         )

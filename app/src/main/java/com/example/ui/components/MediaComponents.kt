@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -28,8 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -46,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,17 +72,24 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
 import com.example.data.local.WatchHistoryItem
+import com.example.data.local.sanitizeLocalDocId
 import com.example.data.model.MediaCategoryType
 import com.example.data.model.MediaItem
 import com.example.data.model.SportsMatch
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.CinedorMagenta
 import com.example.ui.theme.CinedorPink
 import com.example.ui.theme.CinedorTintedSurface
-import com.example.ui.theme.CinedorViolet
 import com.example.ui.theme.CrimsonPrimary
+import com.example.ui.theme.GlassHairline
+import com.example.ui.theme.GlassPillSurface
+import com.example.ui.theme.GlassSoftRim
+import com.example.ui.theme.HotBadgeRed
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -88,8 +101,11 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 /**
- * 100% MovieBox-faithful Hero Banner with overlapping floating mini-poster play card carousel,
- * styled with Cinedor's Violet -> Magenta -> Pink gradient accent.
+ * Flagship Full-Bleed Editorial Cinema Hero Carousel:
+ * - Full-width swipeable poster/backdrop showcase with deep velvet top & bottom atmospheric fade
+ * - Subtle warm cinema projector aura behind crisp editorial typography
+ * - Dual-action Watch Now (Solar Amber-Coral gradient) + Frosted Glass Watchlist toggle
+ * - Smooth animated capsule pagination dots
  */
 @Composable
 fun HeroBannerCarousel(
@@ -105,7 +121,7 @@ fun HeroBannerCarousel(
     LaunchedEffect(banners.size) {
         if (banners.size > 1) {
             while (true) {
-                delay(5500)
+                delay(5800)
                 val next = (pagerState.currentPage + 1) % banners.size
                 pagerState.animateScrollToPage(next)
             }
@@ -113,9 +129,8 @@ fun HeroBannerCarousel(
     }
 
     val context = LocalContext.current
-    val currentItem = banners[pagerState.currentPage.coerceIn(0, banners.lastIndex)]
 
-    // Pre-warm the next 1 hero banner into Coil memory + disk cache without competing with shelf posters
+    // Pre-warm the next 1 hero banner into Coil memory + disk cache
     LaunchedEffect(pagerState.currentPage, banners) {
         if (banners.size > 1) {
             val loader = Coil.imageLoader(context)
@@ -127,7 +142,7 @@ fun HeroBannerCarousel(
                         .data(nextUrl)
                         .memoryCacheKey(nextUrl)
                         .diskCacheKey(nextUrl)
-                        .size(840, 480)
+                        .size(840, 560)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .allowHardware(true)
@@ -142,193 +157,300 @@ fun HeroBannerCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(352.dp)
+            .height(446.dp)
     ) {
-        // Full-bleed HD Hero Artwork synced with active card (fast decode + shared cache key)
-        CinedorPosterImage(
-            primaryUrl = currentItem.backdropUrl,
-            fallbackUrl = currentItem.posterUrl,
-            title = currentItem.title,
-            targetWidthPx = 840,
-            targetHeightPx = 480,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(310.dp)
-                .clickable { onPlayClick(currentItem) }
-        )
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            val item = banners[page]
+            val docId = remember(item.id, item.title) { sanitizeLocalDocId(item.id, item.title) }
+            val inWatchlist = watchlistIds.contains(item.id) || watchlistIds.contains(docId)
 
-        // Top & bottom MovieBox atmospheric vignette blending cleanly into dark background
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(320.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to ObsidianBackground.copy(alpha = 0.72f),
-                            0.25f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            0.88f to ObsidianBackground.copy(alpha = 0.88f),
-                            1.0f to ObsidianBackground
-                        )
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onPlayClick(item) }
+            ) {
+                // Full-bleed HD Cinema Artwork
+                CinedorPosterImage(
+                    primaryUrl = item.backdropUrl.ifBlank { item.posterUrl },
+                    fallbackUrl = item.posterUrl,
+                    title = item.title,
+                    targetWidthPx = 840,
+                    targetHeightPx = 560,
+                    modifier = Modifier.fillMaxSize()
                 )
-        )
 
-        // Subtle pagination indicator dots right above the floating hero card
+                // Top header legibility veil + deep Nocturne Velvet bottom blend
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to ObsidianBackground.copy(alpha = 0.82f),
+                                    0.22f to ObsidianBackground.copy(alpha = 0.22f),
+                                    0.46f to Color.Transparent,
+                                    0.72f to ObsidianBackground.copy(alpha = 0.72f),
+                                    0.92f to ObsidianBackground.copy(alpha = 0.96f),
+                                    1.0f to ObsidianBackground
+                                )
+                            )
+                        )
+                )
+
+                // Subtle Warm Cinema Projector Glow along bottom edge
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    CinemaCoral.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                radius = 620f
+                            )
+                        )
+                )
+
+                // Editorial Content Overlay at Bottom
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, bottom = 30.dp)
+                ) {
+                    // Metadata Pill Strip (Type / Quality + Rating + Year & Genre)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val badgeLabel = remember(item.qualityBadge, item.languageBadge, item.mediaType) {
+                            formatShortPosterBadge(item.qualityBadge.ifBlank { item.languageBadge })
+                                .ifBlank { item.mediaType.label.uppercase() }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CinemaCoral.copy(alpha = 0.24f))
+                                .border(0.8.dp, CinemaAmber.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = badgeLabel.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = CinedorPink,
+                                maxLines = 1
+                            )
+                        }
+
+                        val cleanRating = item.rating.trim()
+                        if (cleanRating.isNotBlank() && cleanRating != "0" && cleanRating != "0.0") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                                    .border(0.7.dp, GlassSoftRim, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = CinemaGold,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = cleanRating,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+
+                        val metaSummary = remember(item.year, item.genres, item.mediaType) {
+                            buildList {
+                                if (item.year.isNotBlank()) add(item.year)
+                                item.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    ?: add(item.mediaType.label)
+                            }.joinToString(" • ")
+                        }
+                        if (metaSummary.isNotBlank()) {
+                            Text(
+                                text = metaSummary,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp
+                                ),
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Bold Editorial Display Title
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 26.sp,
+                            lineHeight = 31.sp,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Dual-Action Cinema Controls: Watch Now + My List
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Primary Solar Coral-Amber Watch Now CTA
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .shadow(
+                                    elevation = 14.dp,
+                                    shape = CircleShape,
+                                    ambientColor = CinemaCoral.copy(alpha = 0.55f),
+                                    spotColor = CinemaCoral.copy(alpha = 0.45f)
+                                )
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(CinedorGradientColors))
+                                .clickable { onPlayClick(item) }
+                                .testTag("hero_play_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(R.string.play_now),
+                                    tint = ObsidianBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.play_now),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.5.sp,
+                                        letterSpacing = 0.2.sp
+                                    ),
+                                    color = ObsidianBackground
+                                )
+                            }
+                        }
+
+                        // Secondary Frosted Glass Watchlist Pill
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (inWatchlist) {
+                                        CinemaCoral.copy(alpha = 0.22f)
+                                    } else {
+                                        GlassPillSurface
+                                    }
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (inWatchlist) CinemaAmber.copy(alpha = 0.65f) else GlassHairline,
+                                    shape = CircleShape
+                                )
+                                .clickable { onToggleWatchlist(item) }
+                                .padding(horizontal = 18.dp)
+                                .testTag("hero_watchlist_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (inWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = if (inWatchlist) {
+                                        stringResource(R.string.in_my_list)
+                                    } else {
+                                        stringResource(R.string.my_list)
+                                    },
+                                    tint = if (inWatchlist) CinedorPink else TextPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = if (inWatchlist) {
+                                        stringResource(R.string.in_my_list)
+                                    } else {
+                                        stringResource(R.string.my_list)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp
+                                    ),
+                                    color = if (inWatchlist) CinedorPink else TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sleek Animated Capsule Pagination Indicators centered cleanly along the bottom
         if (banners.size > 1) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 92.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val dotCount = banners.size.coerceAtMost(8)
                 val activeDot = pagerState.currentPage % dotCount
                 repeat(dotCount) { idx ->
                     val isActive = idx == activeDot
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isActive) 22.dp else 6.dp,
+                        label = "hero_dot_$idx"
+                    )
                     Box(
                         modifier = Modifier
-                            .size(width = if (isActive) 16.dp else 5.dp, height = 5.dp)
+                            .size(width = dotWidth, height = 5.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isActive) CinedorMagenta else Color.White.copy(alpha = 0.38f)
+                                if (isActive) {
+                                    Brush.horizontalGradient(CinedorGradientColors)
+                                } else {
+                                    Brush.horizontalGradient(
+                                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.28f))
+                                    )
+                                }
                             )
                     )
                 }
-            }
-        }
-
-        // Overlapping MovieBox Floating Mini-Poster Card Carousel (peeking next card on the right!)
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(start = 12.dp, end = 52.dp),
-            pageSpacing = 10.dp,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(bottom = 4.dp)
-        ) { page ->
-            val item = banners[page]
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(82.dp)
-                    .clickable { onPlayClick(item) }
-                    .testTag("hero_play_button")
-            ) {
-                // Dark rounded glass card body with subtle top specular rim
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ObsidianCard.copy(alpha = 0.94f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(68.dp)
-                        .border(
-                            width = 0.85.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.18f), ObsidianBorder.copy(alpha = 0.45f))
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 74.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                ),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (item.mediaType == MediaCategoryType.MOVIE) {
-                                        CinedorIcons.Movie
-                                    } else {
-                                        CinedorIcons.LiveTv
-                                    },
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                val metaParts = buildList {
-                                    if (item.year.isNotBlank()) add(item.year)
-                                    add(
-                                        item.genres.firstOrNull()?.takeIf { it.isNotBlank() }
-                                            ?: item.mediaType.label
-                                    )
-                                }
-                                Text(
-                                    text = "| ${metaParts.joinToString(" | ")}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        // 3D Glossy Emerald Play Gem
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF8CFFC9),
-                                            Color(0xFF00E676),
-                                            Color(0xFF009B50)
-                                        )
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-                                .clickable { onPlayClick(item) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.play_now),
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Protruding HD Mini-Poster Thumbnail on Left
-                CinedorPosterImage(
-                    primaryUrl = item.posterUrl,
-                    fallbackUrl = item.backdropUrl,
-                    title = item.title,
-                    targetWidthPx = 180,
-                    targetHeightPx = 260,
-                    showTitleOnError = false,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 10.dp, bottom = 6.dp)
-                        .size(width = 52.dp, height = 74.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ObsidianSurfaceVariant)
-                        .border(0.85.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
-                )
             }
         }
     }
@@ -341,16 +463,16 @@ fun GlassBadge(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = accent.copy(alpha = 0.2f),
-        modifier = modifier.border(0.75.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+        shape = RoundedCornerShape(8.dp),
+        color = accent.copy(alpha = 0.18f),
+        modifier = modifier.border(0.75.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(8.dp))
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = accent,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
@@ -358,9 +480,8 @@ fun GlassBadge(
 /**
  * Fast, resilient poster/backdrop image loader:
  * - Decodes directly to card pixel bounds with RGB_565 (cuts memory & decode latency ~60%)
- * - Shows smooth dark shimmer while downloading
+ * - Shows smooth velvet shimmer while downloading
  * - Automatically falls back from primaryUrl -> fallbackUrl if primary fails
- * - Renders a clean Cinedor-styled title card fallback instead of blank gray boxes
  */
 @Composable
 fun CinedorPosterImage(
@@ -401,11 +522,11 @@ fun CinedorPosterImage(
             .allowHardware(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-            .crossfade(70)
+            .crossfade(90)
             .build()
     }
 
-    Box(modifier = modifier.background(ObsidianSurfaceVariant)) {
+    Box(modifier = modifier.background(ObsidianCard)) {
         if (imageState is AsyncImagePainter.State.Error && (useFallback || resolvedFallback.isBlank())) {
             PosterErrorPlaceholder(
                 title = title,
@@ -439,7 +560,7 @@ private fun PosterLoadingShimmer(modifier: Modifier = Modifier) {
     val alpha by transition.animateFloat(
         initialValue = 0.25f,
         targetValue = 0.62f,
-        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "poster_shimmer_alpha"
     )
     Box(
@@ -447,7 +568,7 @@ private fun PosterLoadingShimmer(modifier: Modifier = Modifier) {
             Brush.verticalGradient(
                 listOf(
                     ObsidianSurfaceVariant.copy(alpha = alpha),
-                    ObsidianCard.copy(alpha = (alpha + 0.18f).coerceAtMost(1f))
+                    ObsidianCard.copy(alpha = (alpha + 0.2f).coerceAtMost(1f))
                 )
             )
         )
@@ -464,7 +585,7 @@ private fun PosterErrorPlaceholder(
         modifier = modifier
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF231932), ObsidianCard)
+                    listOf(Color(0xFF1F1616), ObsidianCard)
                 )
             )
             .padding(8.dp),
@@ -474,7 +595,7 @@ private fun PosterErrorPlaceholder(
             Icon(
                 imageVector = CinedorIcons.Movie,
                 contentDescription = null,
-                tint = CinedorMagenta.copy(alpha = 0.6f),
+                tint = CinemaCoral.copy(alpha = 0.65f),
                 modifier = Modifier.size(if (showTitle) 24.dp else 18.dp)
             )
             if (showTitle && title.isNotBlank()) {
@@ -493,11 +614,11 @@ private fun PosterErrorPlaceholder(
 }
 
 /**
- * 100% MovieBox-faithful Poster Card:
- * - Rounded card fusing the 2:3 poster image + dark #1B1E23 caption footer strip
- * - Top-right translucent dark language/dub badge ("Hindi", "Punjabi", "Bengali")
- * - Giant semi-transparent rank watermark ("1", "2", "3") at bottom-right of poster
- * - Clean single-line title inside the fused dark footer
+ * Frameless Modern Luxury Cinema Poster Card:
+ * - Clean 14.dp rounded poster artwork with subtle glass hairline rim (no dated box footer)
+ * - Floating frosted rating pill top-left & language/quality glass badge top-right
+ * - Editorial golden-white gradient rank numeral for Top 10 charts
+ * - Crisp title + subtle year/type micro-caption directly on the velvet canvas
  */
 @Composable
 fun PosterCard(
@@ -506,109 +627,165 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     rankNumber: Int? = null
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = ObsidianCard,
+    val posterShape = RoundedCornerShape(14.dp)
+
+    Column(
         modifier = modifier
-            .width(116.dp)
-            .border(
-                width = 0.7.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.03f))
-                ),
-                shape = RoundedCornerShape(10.dp)
-            )
+            .width(120.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("poster_card_${item.id.take(16)}")
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.68f)
-                    .background(ObsidianSurfaceVariant)
-            ) {
-                CinedorPosterImage(
-                    primaryUrl = item.posterUrl,
-                    fallbackUrl = item.backdropUrl,
-                    title = item.title,
-                    targetWidthPx = 260,
-                    targetHeightPx = 380,
-                    modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.67f)
+                .clip(posterShape)
+                .background(ObsidianCard)
+                .border(
+                    width = 0.8.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
+                    ),
+                    shape = posterShape
                 )
+        ) {
+            CinedorPosterImage(
+                primaryUrl = item.posterUrl,
+                fallbackUrl = item.backdropUrl,
+                title = item.title,
+                targetWidthPx = 260,
+                targetHeightPx = 390,
+                modifier = Modifier.fillMaxSize()
+            )
 
-                // Top-right clean dark translucent language/quality badge (never truncated mid-bracket!)
-                val badgeText = remember(item.languageBadge, item.qualityBadge) {
-                    formatShortPosterBadge(item.languageBadge.ifBlank { item.qualityBadge })
-                }
-                if (badgeText.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.68f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp
-                            ),
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Giant Translucent Rank Watermark at bottom-right (MovieBox "1", "2", "3" style)
-                if (rankNumber != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
-                                )
-                            )
+            // Subtle top-left rating badge when available
+            val ratingText = remember(item.rating) {
+                item.rating.trim().takeIf { it.isNotBlank() && it != "0" && it != "0.0" }.orEmpty()
+            }
+            if (ratingText.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xB807080C))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = CinemaGold,
+                        modifier = Modifier.size(10.dp)
                     )
                     Text(
-                        text = rankNumber.toString(),
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 54.sp,
-                            lineHeight = 54.sp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.62f),
-                                    CinedorMagenta.copy(alpha = 0.28f)
-                                )
-                            )
+                        text = ratingText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp
                         ),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-4).dp, y = 6.dp)
+                        color = TextPrimary,
+                        maxLines = 1
                     )
                 }
             }
 
-            // Fused MovieBox Dark Caption Footer Strip
+            // Top-right frosted glass language/quality badge
+            val badgeText = remember(item.languageBadge, item.qualityBadge) {
+                formatShortPosterBadge(item.languageBadge.ifBlank { item.qualityBadge })
+            }
+            if (badgeText.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xB807080C))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Editorial Rank Watermark at bottom-left over rich bottom scrim
+            if (rankNumber != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(66.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0xD907080C))
+                            )
+                        )
+                )
+                Text(
+                    text = rankNumber.toString(),
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 48.sp,
+                        lineHeight = 48.sp,
+                        brush = Brush.verticalGradient(
+                            if (rankNumber <= 3) {
+                                listOf(Color.White, CinemaAmber)
+                            } else {
+                                listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.32f))
+                            }
+                        )
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = 7.dp, y = 4.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp
+            ),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+
+        val subtitle = remember(item.year, item.genres, item.mediaType) {
+            buildList {
+                if (item.year.isNotBlank()) add(item.year)
+                item.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    ?: add(item.mediaType.label)
+            }.joinToString(" • ")
+        }
+        if (subtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(1.5.dp))
             Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 10.5.sp
                 ),
-                color = Color(0xFFE2E6EE),
+                color = TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ObsidianCard)
-                    .padding(horizontal = 7.dp, vertical = 7.dp)
+                modifier = Modifier.padding(horizontal = 2.dp)
             )
         }
     }
@@ -649,7 +826,9 @@ internal fun formatShortPosterBadge(raw: String): String {
 }
 
 /**
- * MovieBox-style wide landscape card (used for Viral Shorts / Music / Kids / Continue Watching).
+ * Sleek Widescreen Cinema Continue Watching Card:
+ * - Frameless 14.dp rounded 16:9 thumbnail with frosted play disc, embedded Solar-Amber progress bar,
+ *   and crisp episode/progress footer
  */
 @Composable
 fun ContinueWatchingCard(
@@ -657,96 +836,120 @@ fun ContinueWatchingCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = ObsidianCard,
+    val cardShape = RoundedCornerShape(14.dp)
+    Column(
         modifier = modifier
-            .width(184.dp)
+            .width(196.dp)
+            .clip(cardShape)
             .clickable(onClick = onClick)
             .testTag("continue_watching_${history.id.take(16)}")
     ) {
-        Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .clip(cardShape)
+                .background(ObsidianCard)
+                .border(0.8.dp, GlassSoftRim, cardShape)
+        ) {
+            CinedorPosterImage(
+                primaryUrl = history.posterUrl,
+                title = history.title,
+                targetWidthPx = 420,
+                targetHeightPx = 240,
+                showTitleOnError = false,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(102.dp)
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.14f),
+                                Color.Black.copy(alpha = 0.38f),
+                                Color.Black.copy(alpha = 0.72f)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                CinedorPosterImage(
-                    primaryUrl = history.posterUrl,
-                    title = history.title,
-                    targetWidthPx = 420,
-                    targetHeightPx = 240,
-                    showTitleOnError = false,
-                    modifier = Modifier.fillMaxSize()
-                )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.3f)),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xA607080C))
+                        .border(1.1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(CinedorGradientColors)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Resume",
-                            tint = ObsidianBackground,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                if (history.season > 0L && history.episode > 0L) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.68f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "S${history.season} E${history.episode}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = Color.White
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Resume",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
 
-            // Cinedor Gradient Progress Strip
+            if (history.season > 0L && history.episode > 0L) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xC207080C))
+                        .border(0.6.dp, GlassSoftRim, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "S${history.season} • E${history.episode}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = CinedorPink
+                    )
+                }
+            }
+
+            // Embedded Solar Coral-Amber Progress Track inside bottom edge
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(ObsidianSurfaceVariant)
+                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                    .height(3.5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.24f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(history.progressFraction.coerceIn(0.05f, 1f))
-                        .height(2.5.dp)
+                        .fillMaxWidth(history.progressFraction.coerceIn(0.06f, 1f))
+                        .height(3.5.dp)
+                        .clip(CircleShape)
                         .background(Brush.horizontalGradient(CinedorGradientColors))
                 )
             }
-
-            Text(
-                text = history.title,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = Color(0xFFDCE0E8),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
-            )
         }
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        Text(
+            text = history.title,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
     }
 }
 
 /**
- * 100% MovieBox-faithful Live Sports Match Card with Cinedor Violet-Magenta accent gradient!
+ * Modern Stadium Scoreboard Glass Card for Live & Upcoming Sports
  */
 @Composable
 fun SportsMatchCard(
@@ -754,58 +957,91 @@ fun SportsMatchCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cardShape = RoundedCornerShape(18.dp)
     val cardBrush = if (match.isLive) {
-        Brush.horizontalGradient(
+        Brush.linearGradient(
             listOf(
-                Color(0xFF3A1230),
-                Color(0xFF1F1634),
-                Color(0xFF142238)
+                Color(0xFF281619),
+                Color(0xFF151826),
+                Color(0xFF10131E)
             )
         )
     } else {
-        Brush.horizontalGradient(
+        Brush.linearGradient(
             listOf(
-                Color(0xFF1A1C24),
-                Color(0xFF1E1B2B)
+                ObsidianCard,
+                ObsidianSurface
             )
         )
     }
 
     Box(
         modifier = modifier
-            .width(276.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(282.dp)
+            .clip(cardShape)
             .background(cardBrush)
-            .border(0.75.dp, ObsidianBorder.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(
+                width = 0.9.dp,
+                color = if (match.isLive) CinemaCoral.copy(alpha = 0.45f) else GlassSoftRim,
+                shape = cardShape
+            )
             .clickable(onClick = onClick)
-            .padding(12.dp)
+            .padding(14.dp)
     ) {
         Column {
-            // Centered League Header
+            // League Header + Live Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (match.isLive) CinedorPink else CinedorViolet)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = match.league,
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                    color = Color(0xFFD5D8E2),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (match.isLive) HotBadgeRed else CinemaAmber)
+                    )
+                    Text(
+                        text = match.league,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (match.isLive) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(HotBadgeRed.copy(alpha = 0.2f))
+                            .border(0.7.dp, HotBadgeRed.copy(alpha = 0.55f), CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.6.sp
+                            ),
+                            color = HotBadgeRed
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Teams & Big Center Score
+            // Teams & Bold Center Scoreboard
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -815,18 +1051,19 @@ fun SportsMatchCard(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp)
                 ) {
                     Text(
                         text = match.scoreText.ifBlank { "VS" },
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 21.sp,
+                            letterSpacing = 0.5.sp
                         ),
-                        color = if (match.isLive) CinedorMagenta else TextPrimary
+                        color = if (match.isLive) CinedorPink else TextPrimary
                     )
                     if (!match.isLive && match.startTime.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         val formattedTime = remember(match.startTime) {
                             val raw = match.startTime.trim()
                             val numeric = raw.toLongOrNull()
@@ -843,7 +1080,7 @@ fun SportsMatchCard(
                         Text(
                             text = formattedTime,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = TextSecondary
+                            color = TextMuted
                         )
                     }
                 }
@@ -851,27 +1088,25 @@ fun SportsMatchCard(
                 TeamColumn(name = match.awayTeam, logoUrl = match.awayLogo, modifier = Modifier.weight(1f))
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Bottom Full-Width Action Pill ("Watch Live" when stream ready, else "Notify Me")
+            // Sleek Bottom Action Pill
             val hasPlayableLiveStream = match.streamOptions.isNotEmpty() ||
                 match.streamUrl.startsWith("http", ignoreCase = true)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(38.dp)
+                    .clip(CircleShape)
                     .background(
                         if (hasPlayableLiveStream) {
-                            Brush.horizontalGradient(
-                                listOf(CinedorViolet.copy(alpha = 0.72f), CinedorMagenta.copy(alpha = 0.72f))
-                            )
+                            Brush.horizontalGradient(CinedorGradientColors)
                         } else if (match.isLive) {
                             Brush.horizontalGradient(
-                                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.10f))
+                                listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.08f))
                             )
                         } else {
-                            Brush.horizontalGradient(listOf(CinedorTintedSurface, CinedorTintedSurface))
+                            Brush.horizontalGradient(listOf(ObsidianSurfaceVariant, ObsidianSurfaceVariant))
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -884,14 +1119,14 @@ fun SportsMatchCard(
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            tint = ObsidianBackground,
+                            modifier = Modifier.size(17.dp)
                         )
                     } else if (!match.isLive) {
                         Icon(
                             imageVector = CinedorIcons.NotificationsNone,
                             contentDescription = null,
-                            tint = CinedorMagenta,
+                            tint = CinedorPink,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -902,10 +1137,14 @@ fun SportsMatchCard(
                             else -> "Notify Me"
                         },
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         ),
-                        color = if (hasPlayableLiveStream || match.isLive) TextPrimary else CinedorMagenta
+                        color = when {
+                            hasPlayableLiveStream -> ObsidianBackground
+                            match.isLive -> TextPrimary
+                            else -> CinedorPink
+                        }
                     )
                 }
             }
@@ -925,9 +1164,10 @@ private fun TeamColumn(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(38.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.1f)),
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(0.8.dp, GlassSoftRim, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (logoUrl.isNotBlank()) {
@@ -942,16 +1182,19 @@ private fun TeamColumn(
             } else {
                 Text(
                     text = name.take(2).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
             }
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = name,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = Color(0xFFD5D8E2),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = TextPrimary.copy(alpha = 0.9f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -960,7 +1203,7 @@ private fun TeamColumn(
 }
 
 /**
- * 100% MovieBox-faithful Categories Photo-Backed Banner Chip ("All", "All Movies", "All Dramas", etc.)
+ * Modern Frosted Cinema Genre Banner Tile
  */
 @Composable
 fun CategoryBannerChip(
@@ -971,11 +1214,13 @@ fun CategoryBannerChip(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(50.dp)
+            .clip(shape)
             .background(Brush.horizontalGradient(accentColors))
+            .border(0.8.dp, GlassHairline, shape)
             .clickable(onClick = onClick)
     ) {
         if (!previewImageUrl.isNullOrBlank()) {
@@ -996,7 +1241,7 @@ fun CategoryBannerChip(
                 model = chipRequest,
                 contentDescription = label,
                 contentScale = ContentScale.Crop,
-                alpha = 0.35f,
+                alpha = 0.34f,
                 modifier = Modifier.matchParentSize()
             )
             Box(
@@ -1005,8 +1250,8 @@ fun CategoryBannerChip(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                accentColors.first().copy(alpha = 0.85f),
-                                accentColors.last().copy(alpha = 0.55f)
+                                accentColors.first().copy(alpha = 0.88f),
+                                accentColors.last().copy(alpha = 0.58f)
                             )
                         )
                     )
@@ -1015,23 +1260,20 @@ fun CategoryBannerChip(
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+                letterSpacing = 0.15.sp
             ),
-            color = Color.White,
+            color = TextPrimary,
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 18.dp)
         )
     }
 }
 
 /**
- * 100% MovieBox-faithful Coming Soon Card:
- * - Top-left 2-line Cinedor-tinted date block (e.g. "Dec\n12")
- * - Top-right outline/filled reminder bell button
- * - Bottom-center booked/release text over fade
- * - Fused dark caption strip underneath
+ * Frameless Luxury Upcoming Premiere Card with Frosted Date Pill & Reminder Bell
  */
 @Composable
 fun UpcomingReleaseCard(
@@ -1044,127 +1286,141 @@ fun UpcomingReleaseCard(
     val dateTokens = item.releaseDate.trim().split(" ", "-", "/").filter { it.isNotBlank() }
     val topDateLine = dateTokens.firstOrNull()?.take(4) ?: "Soon"
     val bottomDateLine = dateTokens.getOrNull(1)?.take(4) ?: ""
+    val posterShape = RoundedCornerShape(14.dp)
 
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = ObsidianCard,
+    Column(
         modifier = modifier
-            .width(120.dp)
+            .width(126.dp)
+            .clip(posterShape)
             .clickable(onClick = onClick)
     ) {
-        Column {
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.67f)
+                .clip(posterShape)
+                .background(ObsidianCard)
+                .border(0.8.dp, GlassSoftRim, posterShape)
+        ) {
+            CinedorPosterImage(
+                primaryUrl = item.posterUrl,
+                fallbackUrl = item.backdropUrl,
+                title = item.title,
+                targetWidthPx = 320,
+                targetHeightPx = 470,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Top-left Smoked-Amber Date Badge
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.68f)
-                    .background(ObsidianSurfaceVariant)
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xD40E1018))
+                    .border(0.7.dp, GlassHairline, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CinedorPosterImage(
-                    primaryUrl = item.posterUrl,
-                    fallbackUrl = item.backdropUrl,
-                    title = item.title,
-                    targetWidthPx = 320,
-                    targetHeightPx = 470,
-                    modifier = Modifier.fillMaxSize()
+                Text(
+                    text = topDateLine,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    ),
+                    color = TextPrimary
                 )
-
-                // Top-left MovieBox stacked Date Ribbon (in Cinedor deep violet-magenta!)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .clip(RoundedCornerShape(bottomEnd = 8.dp))
-                        .background(CinedorTintedSurface.copy(alpha = 0.92f))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                if (bottomDateLine.isNotBlank()) {
                     Text(
-                        text = topDateLine,
+                        text = bottomDateLine,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.5.sp
                         ),
-                        color = Color.White
-                    )
-                    if (bottomDateLine.isNotBlank()) {
-                        Text(
-                            text = bottomDateLine,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            ),
-                            color = CinedorMagenta
-                        )
-                    }
-                }
-
-                // Top-right Reminder Bell Icon
-                IconButton(
-                    onClick = onToggleReminder,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isReminded) {
-                                CinedorMagenta
-                            } else {
-                                Color.Black.copy(alpha = 0.45f)
-                            }
-                        )
-                ) {
-                    Icon(
-                        imageVector = if (isReminded) {
-                            CinedorIcons.NotificationsActive
-                        } else {
-                            CinedorIcons.NotificationsNone
-                        },
-                        contentDescription = if (isReminded) "Remove reminder" else "Remind me",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Bottom-center subtle fade + status
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        )
-                        .padding(vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isReminded) "Reminded ✓" else item.releaseDate.ifBlank { "Coming Soon" }.take(14),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = if (isReminded) CinedorMagenta else Color.White.copy(alpha = 0.9f),
-                        maxLines = 1
+                        color = CinedorPink
                     )
                 }
             }
 
-            // Fused MovieBox dark footer caption
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = Color(0xFFDCE0E8),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // Top-right Glass Reminder Bell Toggle
+            IconButton(
+                onClick = onToggleReminder,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isReminded) {
+                            CinemaCoral
+                        } else {
+                            Color(0xB307080C)
+                        }
+                    )
+                    .border(
+                        0.7.dp,
+                        if (isReminded) Color.White.copy(alpha = 0.45f) else GlassHairline,
+                        CircleShape
+                    )
+            ) {
+                Icon(
+                    imageVector = if (isReminded) {
+                        CinedorIcons.NotificationsActive
+                    } else {
+                        CinedorIcons.NotificationsNone
+                    },
+                    contentDescription = if (isReminded) "Remove reminder" else "Remind me",
+                    tint = if (isReminded) ObsidianBackground else Color.White,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+
+            // Bottom subtle release status gradient
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ObsidianCard)
-                    .padding(horizontal = 7.dp, vertical = 8.dp)
-            )
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(0xE007080C))
+                        )
+                    )
+                    .padding(vertical = 6.dp, horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isReminded) "Reminded ✓" else item.releaseDate.ifBlank { "Coming Soon" }.take(14),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = if (isReminded) LiveEmerald else TextPrimary.copy(alpha = 0.92f),
+                    maxLines = 1
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
     }
 }
 
 /**
- * 100% MovieBox-faithful Section Header: Clean bold white title left + "All >" chevron link right
+ * Editorial Cinema Section Header:
+ * - Warm Solar Amber-Coral accent pillar on the left
+ * - Bold Outfit heading
+ * - Frosted glass "See all ›" capsule pill on the right
  */
 @Composable
 fun SectionHeaderRow(
@@ -1176,39 +1432,56 @@ fun SectionHeaderRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            ),
-            color = TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 3.5.dp, height = 18.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(CinedorGradientColors))
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    letterSpacing = (-0.2).sp
+                ),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         if (actionLabel != null && onActionClick != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(CircleShape)
+                    .background(ObsidianCard)
+                    .border(0.75.dp, GlassSoftRim, CircleShape)
                     .clickable(onClick = onActionClick)
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
             ) {
                 Text(
                     text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = TextSecondary
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    tint = CinedorPink,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -1219,23 +1492,23 @@ fun SectionHeaderRow(
 fun ShimmerPosterRow(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "shimmer")
     val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.75f,
+        initialValue = 0.30f,
+        targetValue = 0.72f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "shimmer_alpha"
     )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         repeat(3) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .aspectRatio(0.66f)
-                    .clip(RoundedCornerShape(9.dp))
+                    .aspectRatio(0.67f)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(ObsidianCard.copy(alpha = alpha))
             )
         }
@@ -1250,24 +1523,24 @@ fun ApiErrorOrKeyCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = ObsidianCard,
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp)
             .border(
                 1.dp,
-                if (isApiKeyMissing) CinemaGold.copy(alpha = 0.6f) else ObsidianBorder,
-                RoundedCornerShape(16.dp)
+                if (isApiKeyMissing) CinemaGold.copy(alpha = 0.55f) else GlassHairline,
+                RoundedCornerShape(20.dp)
             )
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(50.dp)
+                    .size(54.dp)
                     .clip(CircleShape)
                     .background(
                         (if (isApiKeyMissing) CinemaGold else CrimsonPrimary).copy(alpha = 0.16f)
@@ -1291,20 +1564,27 @@ fun ApiErrorOrKeyCard(
             Text(
                 text = if (isApiKeyMissing) stringResource(R.string.api_key_missing_body) else message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
+                color = TextSecondary,
+                textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             Button(
                 onClick = onRetry,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CrimsonPrimary),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CrimsonPrimary,
+                    contentColor = ObsidianBackground
+                ),
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("retry_api_button")
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.retry), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.retry),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
             }
         }
     }
@@ -1318,26 +1598,35 @@ fun EmptyLibraryCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = ObsidianCard,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .border(0.9.dp, GlassSoftRim, RoundedCornerShape(18.dp))
+            .animateContentSize()
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(26.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextMuted,
-                modifier = Modifier.size(38.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(CinedorTintedSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = CinedorPink,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,

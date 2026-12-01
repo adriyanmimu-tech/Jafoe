@@ -1,13 +1,16 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,6 +76,7 @@ import com.example.data.model.SportsMatch
 import com.example.data.remote.RemoteAppConfig
 import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CategoryBannerChip
+import com.example.ui.components.ContinueWatchingCard
 import com.example.ui.components.HeroBannerCarousel
 import com.example.ui.components.PosterCard
 import com.example.ui.components.RemoteNoticeBanner
@@ -80,10 +84,16 @@ import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.ShimmerPosterRow
 import com.example.ui.components.SportsMatchCard
 import com.example.ui.components.UpcomingReleaseCard
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorMagenta
 import com.example.ui.theme.CinedorPink
+import com.example.ui.theme.CinedorTintedSurface
 import com.example.ui.theme.CinedorViolet
+import com.example.ui.theme.GlassHairline
+import com.example.ui.theme.GlassPillSurface
+import com.example.ui.theme.GlassSoftRim
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
@@ -94,8 +104,7 @@ import com.example.ui.viewmodel.HomeUiState
 import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.delay
 
-// Exact MovieBox top horizontal text category tabs
-private val MovieBoxTopTabs = listOf(
+private val HomeTopTabs = listOf(
     "All" to "Trending",
     "Movies" to "Movies",
     "Series" to "TV Series",
@@ -137,13 +146,12 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 }
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90 }
     }
 
     val selectedMovieSubTab = homeState.selectedMovieSubTab
     val selectedSeriesSubTab = homeState.selectedSeriesSubTab
 
-    // MovieBox animated rotating search ticker titles
     val tickerTitles = remember(homeState.feedState) {
         val feed = (homeState.feedState as? UiState.Success)?.data
         val titles = (feed?.trendingItems.orEmpty() + feed?.banners.orEmpty())
@@ -166,7 +174,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val successFeed = (homeState.feedState as? UiState.Success)?.data
 
-    // Immediately warm Coil memory + disk cache for hero #0 & first visible posters with matching cache keys
+    // Immediately warm Coil memory + disk cache for hero #0 & first visible posters
     LaunchedEffect(successFeed) {
         val feed = successFeed ?: return@LaunchedEffect
         val loader = Coil.imageLoader(context)
@@ -178,7 +186,7 @@ fun HomeScreen(
                         .data(heroUrl)
                         .memoryCacheKey(heroUrl)
                         .diskCacheKey(heroUrl)
-                        .size(840, 480)
+                        .size(840, 560)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .allowHardware(true)
@@ -199,7 +207,7 @@ fun HomeScreen(
                         .data(url)
                         .memoryCacheKey(url)
                         .diskCacheKey(url)
-                        .size(260, 380)
+                        .size(260, 390)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .allowHardware(true)
@@ -278,27 +286,27 @@ fun HomeScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = if (isFullHomeWithHero) 0.dp else 108.dp,
-                bottom = 96.dp
+                top = if (isFullHomeWithHero) 0.dp else 132.dp,
+                bottom = 116.dp
             )
         ) {
             when (val feedState = homeState.feedState) {
                 is UiState.Loading -> {
                     item(key = "loading_hero") {
-                        Spacer(modifier = Modifier.height(106.dp))
+                        Spacer(modifier = Modifier.height(128.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(250.dp)
-                                .padding(horizontal = 12.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .height(300.dp)
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(
                                     Brush.verticalGradient(listOf(ObsidianCard, ObsidianSurface))
                                 )
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
                         ShimmerPosterRow()
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
                         ShimmerPosterRow()
                     }
                 }
@@ -330,14 +338,14 @@ fun HomeScreen(
                             }
                             item(key = "sports_only_header") {
                                 SectionHeaderRow(title = "Live Sports")
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
                                 if (leagueTabs.size > 1) {
-                                    MovieBoxSubFilterRow(
+                                    ModernSubFilterRow(
                                         tabs = leagueTabs,
                                         selected = homeState.selectedSportsLeague,
                                         onSelect = onSelectSportsLeague
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                 }
                             }
                             if (filteredMatches.isEmpty()) {
@@ -350,7 +358,7 @@ fun HomeScreen(
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                     )
                                 }
                             } else {
@@ -360,7 +368,7 @@ fun HomeScreen(
                                         onClick = { onSportsClick(match) },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -369,18 +377,18 @@ fun HomeScreen(
                         "Upcoming" -> {
                             item(key = "upcoming_only_header") {
                                 SectionHeaderRow(title = "Coming Soon")
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                             }
                             item(key = "upcoming_grid_rows") {
                                 val chunked = feed.upcomingItems.chunked(3)
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     chunked.forEach { rowItems ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             rowItems.forEach { item ->
                                                 val docId = sanitizeLocalDocId(item.id, item.title)
@@ -404,12 +412,12 @@ fun HomeScreen(
                         "Movies", "Series", "Anime", "Dramas" -> {
                             item(key = "filtered_header") {
                                 SectionHeaderRow(title = "Top ${homeState.selectedTab}")
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                             }
                             if (homeState.isCategoryLoading) {
                                 item(key = "cat_shimmer") {
                                     ShimmerPosterRow()
-                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Spacer(modifier = Modifier.height(14.dp))
                                     ShimmerPosterRow()
                                 }
                             } else {
@@ -422,8 +430,8 @@ fun HomeScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         rowItems.forEach { media ->
                                             PosterCard(
@@ -441,8 +449,7 @@ fun HomeScreen(
                         }
 
                         else -> {
-                            // 100% MovieBox Home Screen Flow!
-                            // 1. Hero Banner + Overlapping Floating Mini-Poster Cards
+                            // 1. Full-Bleed Editorial Hero Showcase
                             if (feed.banners.isNotEmpty()) {
                                 item(key = "hero_banner") {
                                     HeroBannerCarousel(
@@ -451,11 +458,11 @@ fun HomeScreen(
                                         onPlayClick = onOpenMedia,
                                         onToggleWatchlist = onToggleWatchlist
                                     )
-                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Spacer(modifier = Modifier.height(18.dp))
                                 }
                             } else {
                                 item(key = "top_spacer") {
-                                    Spacer(modifier = Modifier.height(106.dp))
+                                    Spacer(modifier = Modifier.height(132.dp))
                                 }
                             }
 
@@ -465,49 +472,69 @@ fun HomeScreen(
                                         config = activeNoticeConfig,
                                         onDismiss = onDismissNotice
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Spacer(modifier = Modifier.height(14.dp))
                                 }
                             }
 
-                            // 2. "Live" Sports Section (exact MovieBox match card row)
+                            // 2. Continue Watching Shelf (Instant Resume Strip)
+                            if (history.isNotEmpty()) {
+                                item(key = "continue_watching_shelf") {
+                                    SectionHeaderRow(title = "Continue Watching")
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(history.take(10), key = { "cw_${it.id}" }) { entry ->
+                                            ContinueWatchingCard(
+                                                history = entry,
+                                                onClick = { onResumeHistory(entry) }
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(22.dp))
+                                }
+                            }
+
+                            // 3. Live Sports Scoreboard Row
                             if (feed.sportsMatches.isNotEmpty()) {
                                 item(key = "live_sports_shelf") {
                                     SectionHeaderRow(
-                                        title = "Live",
+                                        title = "Live Sports",
                                         actionLabel = "All",
                                         onActionClick = { onSelectTab("Live Sports") }
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         items(feed.sportsMatches.take(10), key = { it.id }) { match ->
                                             SportsMatchCard(match = match, onClick = { onSportsClick(match) })
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 4. "Trending Movies" with MovieBox Sub-Filter Pills + Giant 1/2/3 Watermarks
+                            // 4. Trending Movies with Sub-Filter Pills + Editorial Rank Numerals
                             if (trendingMovies.isNotEmpty()) {
                                 item(key = "trending_movies_ranked") {
                                     SectionHeaderRow(
                                         title = "Trending Movies",
-                                        actionLabel = "All",
+                                        actionLabel = "See all",
                                         onActionClick = { onSelectTab("Movies") }
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    MovieBoxSubFilterRow(
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ModernSubFilterRow(
                                         tabs = MovieSubTabs,
                                         selected = selectedMovieSubTab,
                                         onSelect = onSelectMovieSubTab
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                                     ) {
                                         itemsIndexed(
                                             trendingMovies,
@@ -520,28 +547,28 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 5. "Trending TV Series" with MovieBox Sub-Filter Pills + Giant 1/2/3 Watermarks
+                            // 5. Trending TV Series with Sub-Filter Pills
                             if (trendingSeries.isNotEmpty()) {
                                 item(key = "trending_series_ranked") {
                                     SectionHeaderRow(
                                         title = "Trending TV Series",
-                                        actionLabel = "All",
+                                        actionLabel = "See all",
                                         onActionClick = { onSelectTab("Series") }
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    MovieBoxSubFilterRow(
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ModernSubFilterRow(
                                         tabs = SeriesSubTabs,
                                         selected = selectedSeriesSubTab,
                                         onSelect = onSelectSeriesSubTab
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                                     ) {
                                         itemsIndexed(
                                             trendingSeries,
@@ -554,40 +581,40 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 6. "Categories" Photo-Backed Banner Chips Strip (exact MovieBox look!)
+                            // 6. Curated Cinema Genres Strip (Warm Editorial Palette)
                             item(key = "moviebox_categories_strip") {
-                                SectionHeaderRow(title = "Categories")
-                                Spacer(modifier = Modifier.height(10.dp))
+                                SectionHeaderRow(title = "Browse Genres")
+                                Spacer(modifier = Modifier.height(12.dp))
                                 val previews = allPool.mapNotNull { it.posterUrl.ifBlank { null } }
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     item {
                                         CategoryBannerChip(
-                                            label = "All",
+                                            label = "Explore All",
                                             previewImageUrl = previews.getOrNull(0),
-                                            accentColors = listOf(Color(0xFF281938), Color(0xFF181224)),
+                                            accentColors = listOf(Color(0xFF2B1A16), Color(0xFF16131B)),
                                             onClick = onOpenSearch
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
-                                            label = "All Movies",
+                                            label = "Blockbusters",
                                             previewImageUrl = previews.getOrNull(1),
-                                            accentColors = listOf(Color(0xFF3A1D4E), Color(0xFF6B3E52)),
+                                            accentColors = listOf(Color(0xFF472017), Color(0xFF21161C)),
                                             onClick = { onSelectTab("Movies") }
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
-                                            label = "All Dramas",
+                                            label = "Asian Dramas",
                                             previewImageUrl = previews.getOrNull(2),
-                                            accentColors = listOf(Color(0xFF4A1838), Color(0xFF843554)),
+                                            accentColors = listOf(Color(0xFF3A1A26), Color(0xFF1B1524)),
                                             onClick = { onSelectTab("Dramas") }
                                         )
                                     }
@@ -595,36 +622,36 @@ fun HomeScreen(
                                         CategoryBannerChip(
                                             label = "Top Anime",
                                             previewImageUrl = previews.getOrNull(3),
-                                            accentColors = listOf(Color(0xFF2B1C54), Color(0xFF6236A8)),
+                                            accentColors = listOf(Color(0xFF1A2840), Color(0xFF141828)),
                                             onClick = { onSelectTab("Anime") }
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
-                                            label = "TV Series",
+                                            label = "Binge Series",
                                             previewImageUrl = previews.getOrNull(4),
-                                            accentColors = listOf(Color(0xFF1D2446), Color(0xFF4A2A6A)),
+                                            accentColors = listOf(Color(0xFF132D2A), Color(0xFF121822)),
                                             onClick = { onSelectTab("Series") }
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(18.dp))
+                                Spacer(modifier = Modifier.height(24.dp))
                             }
 
-                            // 7. "🔥 Fresh in Last 24h" / Hot Picks
+                            // 7. Fresh in Last 24h
                             if (homeState.updates24h.isNotEmpty()) {
                                 item(key = "updates_24h") {
                                     SectionHeaderRow(
-                                        title = "\uD83D\uDD25 Trending now",
-                                        actionLabel = "All",
+                                        title = "Fresh in Last 24h",
+                                        actionLabel = "See all",
                                         onActionClick = {
                                             onOpenSection("Fresh in Last 24h", "", homeState.updates24h)
                                         }
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                                     ) {
                                         items(
                                             homeState.updates24h.take(15),
@@ -633,23 +660,23 @@ fun HomeScreen(
                                             PosterCard(item = item, onClick = { onOpenMedia(item) })
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(18.dp))
+                                    Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 8. Dynamic API Sections (Gems for you, Bollywood, Hollywood, K-Drama, C-Drama, MovieLinkBD...)
+                            // 8. Dynamic API Sections
                             items(feed.sections, key = { it.id }) { section ->
                                 SectionHeaderRow(
                                     title = section.title,
-                                    actionLabel = "All",
+                                    actionLabel = "See all",
                                     onActionClick = {
                                         onOpenSection(section.title, section.categoryPath, section.items)
                                     }
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                                 ) {
                                     itemsIndexed(
                                         section.items.take(15),
@@ -662,21 +689,21 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(18.dp))
+                                Spacer(modifier = Modifier.height(24.dp))
                             }
 
-                            // 9. "Coming Soon" MovieBox Date Ribbon Cards
+                            // 9. Coming Soon Premieres
                             if (feed.upcomingItems.isNotEmpty()) {
                                 item(key = "coming_soon_shelf") {
                                     SectionHeaderRow(
                                         title = "Coming Soon",
-                                        actionLabel = "All",
+                                        actionLabel = "See all",
                                         onActionClick = { onSelectTab("Upcoming") }
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                                     ) {
                                         items(feed.upcomingItems.take(12), key = { "up_${it.id}" }) { item ->
                                             val docId = sanitizeLocalDocId(item.id, item.title)
@@ -688,22 +715,22 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(20.dp))
+                                    Spacer(modifier = Modifier.height(24.dp))
                                 }
                             }
 
-                            // 10. Bottom "Most Trending" 3-Column Grid (exact MovieBox bottom scroll!)
+                            // 10. Bottom "Most Popular" 3-Column Cinema Grid
                             if (allPool.size >= 6) {
                                 item(key = "most_trending_header") {
-                                    SectionHeaderRow(title = "Most Trending")
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    SectionHeaderRow(title = "Most Popular")
+                                    Spacer(modifier = Modifier.height(12.dp))
                                 }
                                 items(allPool.take(18).chunked(3)) { rowItems ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         rowItems.forEach { media ->
                                             PosterCard(
@@ -724,36 +751,41 @@ fun HomeScreen(
             }
         }
 
-        // STICKY MOVIEBOX TOP HEADER (Cinedor Logo + Animated Search Bar + Text Category Tabs)
+        // FLOATING FROSTED GLASS TOP HEADER (Brand + Pill Search Bar + Modern Pill Category Switcher)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .background(
                     if (isScrolled || !isFullHomeWithHero) {
-                        Brush.verticalGradient(listOf(ObsidianBackground, ObsidianBackground.copy(alpha = 0.96f)))
+                        Brush.verticalGradient(
+                            listOf(
+                                ObsidianBackground.copy(alpha = 0.97f),
+                                ObsidianBackground.copy(alpha = 0.92f),
+                                ObsidianBackground.copy(alpha = 0.0f)
+                            )
+                        )
                     } else {
                         Brush.verticalGradient(
                             listOf(
-                                Color.Black.copy(alpha = 0.72f),
-                                Color.Black.copy(alpha = 0.35f),
+                                ObsidianBackground.copy(alpha = 0.80f),
+                                ObsidianBackground.copy(alpha = 0.40f),
                                 Color.Transparent
                             )
                         )
                     }
                 )
                 .statusBarsPadding()
-                .padding(top = 8.dp, bottom = 6.dp)
+                .padding(top = 8.dp, bottom = 10.dp)
         ) {
-            // Row 1: Cinedor Logo (Left) + MovieBox Rounded Search Bar with Rotating Ticker & "Search" button
+            // Row 1: Brand Emblem + Source Switcher + Frosted Glass Capsule Search Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // CineDrop Logo + compact server pill (tap cycles ALL / S1 / S2)
                 val sourcePillLabel = when (preferences.source) {
                     ContentSource.ALL -> "ALL"
                     ContentSource.MOVIEBOX -> "S1"
@@ -762,7 +794,7 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             val next = when (preferences.source) {
                                 ContentSource.ALL -> ContentSource.MOVIEBOX
@@ -771,71 +803,72 @@ fun HomeScreen(
                             }
                             onCycleSource(next)
                         }
-                        .padding(horizontal = 2.dp)
                         .testTag("source_switcher_chip"),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.cinedor_logo),
                         contentDescription = "CineDrop source switcher ($sourcePillLabel)",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(0.9.dp, GlassHairline, RoundedCornerShape(10.dp))
                     )
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(CircleShape)
                             .background(
                                 when (preferences.source) {
                                     ContentSource.MOVIELINKBD -> CinedorViolet
                                     ContentSource.MOVIEBOX -> CinedorMagenta
-                                    ContentSource.ALL -> ObsidianCard.copy(alpha = 0.92f)
+                                    ContentSource.ALL -> ObsidianSurfaceVariant
                                 }
                             )
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .border(0.6.dp, ObsidianBackground, CircleShape)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = sourcePillLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 8.sp,
-                                lineHeight = 9.sp
+                                fontSize = 7.5.sp,
+                                lineHeight = 8.5.sp
                             ),
-                            color = Color.White
+                            color = if (preferences.source == ContentSource.ALL) TextPrimary else ObsidianBackground
                         )
                     }
                 }
 
-                // MovieBox Rounded Search Pill with Rotating Trending Title + Cinedor Gradient "Search"
+                // Modern Frosted Glass Pill Search Bar
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1F222B).copy(alpha = if (isScrolled) 0.97f else 0.78f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = if (isScrolled) 0.12f else 0.18f)
+                    shape = CircleShape,
+                    color = if (isScrolled) ObsidianCard.copy(alpha = 0.96f) else GlassPillSurface,
+                    border = BorderStroke(
+                        width = 0.9.dp,
+                        color = if (isScrolled) GlassHairline else Color.White.copy(alpha = 0.22f)
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable(onClick = onOpenSearch)
                         .testTag("home_search_button")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 12.dp),
+                            .padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Search",
-                            tint = Color(0xFFD5D8E2),
+                            tint = CinedorPink,
                             modifier = Modifier.size(19.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(9.dp))
                         Box(modifier = Modifier.weight(1f)) {
                             AnimatedContent(
                                 targetState = tickerTitles[tickerIndex % tickerTitles.size],
@@ -847,72 +880,78 @@ fun HomeScreen(
                             ) { currentTitle ->
                                 Text(
                                     text = currentTitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                                    color = Color(0xFFE0E3EC),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                                    color = TextPrimary.copy(alpha = 0.88f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Search",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                brush = Brush.horizontalGradient(CinedorGradientColors)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(CinedorGradientColors))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = ObsidianBackground
                             )
-                        )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Row 2: Clean Horizontal Category Tabs with subtle emerald active underline
+            // Row 2: Sleek Frosted Pill Category Switcher
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(MovieBoxTopTabs) { (tabKey, displayLabel) ->
+                items(HomeTopTabs) { (tabKey, displayLabel) ->
                     val selected = homeState.selectedTab == tabKey
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            TextPrimary
+                        } else if (isScrolled) {
+                            ObsidianCard.copy(alpha = 0.9f)
+                        } else {
+                            Color(0x8810131C)
+                        },
+                        label = "tab_bg_$tabKey"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) ObsidianBackground else TextPrimary.copy(alpha = 0.85f),
+                        label = "tab_fg_$tabKey"
+                    )
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .border(
+                                width = 0.8.dp,
+                                color = if (selected) TextPrimary else GlassSoftRim,
+                                shape = CircleShape
+                            )
                             .clickable { onSelectTab(tabKey) }
-                            .padding(top = 3.dp, bottom = 2.dp)
-                            .testTag("home_tab_${tabKey.lowercase().replace(" ", "_")}")
+                            .padding(horizontal = 15.dp, vertical = 7.dp)
+                            .testTag("home_tab_${tabKey.lowercase().replace(" ", "_")}"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = displayLabel,
-                            style = if (selected) {
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 17.5.sp
-                                )
-                            } else {
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp
-                                )
-                            },
-                            color = if (selected) Color.White else Color(0xFFB5BAC6)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(if (selected) 22.dp else 0.dp)
-                                .height(2.5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (selected) {
-                                        Brush.horizontalGradient(CinedorGradientColors)
-                                    } else {
-                                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                    }
-                                )
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontSize = 13.sp
+                            ),
+                            color = labelColor
                         )
                     }
                 }
@@ -922,13 +961,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun MovieBoxSubFilterRow(
+private fun ModernSubFilterRow(
     tabs: List<String>,
     selected: String,
     onSelect: (String) -> Unit
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -938,7 +977,12 @@ private fun MovieBoxSubFilterRow(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(
-                        if (isSelected) ObsidianSurfaceVariant else Color.Transparent
+                        if (isSelected) CinedorTintedSurface else ObsidianCard
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = if (isSelected) CinemaCoral.copy(alpha = 0.65f) else GlassSoftRim,
+                        shape = CircleShape
                     )
                     .clickable { onSelect(tab) }
                     .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -947,9 +991,9 @@ private fun MovieBoxSubFilterRow(
                     text = tab,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 13.sp
+                        fontSize = 12.5.sp
                     ),
-                    color = if (isSelected) Color.White else TextSecondary
+                    color = if (isSelected) CinedorPink else TextSecondary
                 )
             }
         }

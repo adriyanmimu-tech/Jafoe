@@ -126,10 +126,10 @@ private val RankedChartTabs = listOf(
     ChartTabSpec("drama", "Drama")
 )
 
-private val RankOneBadgeColor = Color(0xFFEC4899)
-private val RankTwoBadgeColor = Color(0xFFF97316)
-private val RankThreeBadgeColor = Color(0xFFF59E0B)
-private val HotFlameColor = Color(0xFFFF7A2F)
+private val RankOneBadgeColor = Color(0xFFF6C453)
+private val RankTwoBadgeColor = Color(0xFFCFD8E6)
+private val RankThreeBadgeColor = Color(0xFFE69156)
+private val HotFlameColor = Color(0xFFFF7A30)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -248,22 +248,26 @@ fun ExploreScreen(
                 )
             }
 
-            // Rounded Dark Search Input Pill with integrated Emerald "Search" action
+            // Sleek Frosted Glass Capsule Search Pill with integrated Solar-Amber "Search" button
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .height(46.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(ObsidianCard)
-                    .border(1.dp, ObsidianBorder.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                    .padding(start = 12.dp, end = 6.dp),
+                    .border(
+                        0.9.dp,
+                        Color.White.copy(alpha = 0.14f),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
+                    .padding(start = 14.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
+                    tint = CinedorPink,
+                    modifier = Modifier.size(19.dp)
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -320,25 +324,28 @@ fun ExploreScreen(
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Brush.horizontalGradient(CinedorGradientColors))
                         .clickable {
                             focusManager.clearFocus()
                             onExecuteSearch(state.query.ifBlank { activeHint })
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 13.dp, vertical = 7.dp)
                         .testTag("explore_search_action"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Search",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp
                         ),
-                        color = CinedorPink
+                        color = ObsidianBackground
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             IconButton(
                 onClick = {
@@ -354,14 +361,21 @@ fun ExploreScreen(
                     }
                 },
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(ObsidianCard)
+                    .border(
+                        0.8.dp,
+                        Color.White.copy(alpha = 0.12f),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
                     .testTag("search_voice_button")
             ) {
                 Icon(
                     imageVector = CinedorIcons.Mic,
                     contentDescription = "Voice search",
                     tint = TextPrimary,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -1146,11 +1160,15 @@ private fun SearchTagChip(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
         color = ObsidianCard,
         modifier = Modifier
-            .border(1.dp, ObsidianBorder.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-            .clip(RoundedCornerShape(8.dp))
+            .border(
+                0.8.dp,
+                Color.White.copy(alpha = 0.11f),
+                androidx.compose.foundation.shape.CircleShape
+            )
+            .clip(androidx.compose.foundation.shape.CircleShape)
             .clickable(onClick = onClick)
     ) {
         Text(
@@ -1162,7 +1180,7 @@ private fun SearchTagChip(
             color = TextPrimary.copy(alpha = 0.92f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )
     }
 }
@@ -1175,18 +1193,18 @@ private fun RankedChartCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = ObsidianSurface,
         modifier = modifier.border(
-            width = 1.dp,
+            width = 0.9.dp,
             brush = Brush.verticalGradient(
                 listOf(
-                    CinedorViolet.copy(alpha = 0.35f),
-                    ObsidianBorder.copy(alpha = 0.65f),
-                    ObsidianBorder.copy(alpha = 0.35f)
+                    CinedorMagenta.copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = 0.04f)
                 )
             ),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(20.dp)
         )
     ) {
         Column(
@@ -1296,7 +1314,7 @@ private fun RankedChartItemRow(
                     )
             )
 
-            // Rank Corner Badge (1 Pink, 2 Orange, 3 Gold, 4+ Slate)
+            // Rank Corner Badge (Gold, Silver, Bronze podium, Slate 4+)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1311,7 +1329,7 @@ private fun RankedChartItemRow(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp
                     ),
-                    color = Color.White
+                    color = if (rank <= 3) ObsidianBackground else Color.White
                 )
             }
 

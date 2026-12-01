@@ -7,15 +7,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val ColorAlphaOutline = ObsidianBorder.copy(alpha = 0.7f)
+private val ColorAlphaOutline = ObsidianBorder.copy(alpha = 0.72f)
 
 private val CinePulseDarkColorScheme = darkColorScheme(
     primary = CrimsonPrimary,
-    onPrimary = TextPrimary,
+    onPrimary = ObsidianBackground,
     primaryContainer = CrimsonContainer,
-    onPrimaryContainer = TextPrimary,
-    secondary = CinedorViolet,
-    onSecondary = TextPrimary,
+    onPrimaryContainer = CinedorPink,
+    secondary = CinemaGold,
+    onSecondary = ObsidianBackground,
     secondaryContainer = CinemaGoldContainer,
     onSecondaryContainer = CinemaGold,
     tertiary = LiveEmerald,
@@ -30,8 +30,8 @@ private val CinePulseDarkColorScheme = darkColorScheme(
     onSurfaceVariant = TextSecondary,
     surfaceContainerLowest = ObsidianBackground,
     surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceVariant,
-    surfaceContainerHigh = ObsidianCard,
+    surfaceContainer = ObsidianCard,
+    surfaceContainerHigh = ObsidianSurfaceVariant,
     surfaceContainerHighest = ObsidianBorder,
     outline = ObsidianBorder,
     outlineVariant = ColorAlphaOutline,
@@ -42,11 +42,11 @@ private val CinePulseDarkColorScheme = darkColorScheme(
 )
 
 private val CinePulseShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable

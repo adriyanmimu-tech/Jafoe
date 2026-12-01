@@ -84,10 +84,15 @@ import com.example.data.model.MediaItem
 import com.example.ui.components.EmptyLibraryCard
 import com.example.ui.components.PosterCard
 import com.example.ui.components.openExternalHttpsUrl
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinedorEmerald
+import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorIcons
+import com.example.ui.theme.CinedorPink
 import com.example.ui.theme.CinedorTintedSurface
+import com.example.ui.theme.GlassSoftRim
 import com.example.ui.theme.HotBadgeRed
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -99,9 +104,9 @@ import com.example.ui.theme.TextSecondary
 
 private enum class MeSheetType { NONE, MY_LIST, HISTORY, REMINDERS, SETTINGS }
 
-private val MeCardSurface = Color(0xFF171A21)
-private val MeDividerColor = Color(0xFF232732)
-private val MeIconTint = Color(0xFFE6EAF2)
+private val MeCardSurface = ObsidianCard
+private val MeDividerColor = Color(0x14FFFFFF)
+private val MeIconTint = Color(0xFFF3F5FA)
 
 /**
  * Clean Dark-Minimalist "Me" Hub matching the sleek grouped-card reference aesthetic:
@@ -148,70 +153,128 @@ fun LibraryProfileScreen(
             .background(ObsidianBackground)
             .statusBarsPadding()
             .testTag("me_profile_screen"),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(top = 12.dp, bottom = 124.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Compact Top Brand Bar (Preserves 7-tap Secret Control on Logo)
+        // Editorial Velvet Profile Hero Card + 3-Column Quick Stats Strip (Preserves 7-tap Secret Control on Logo)
         item(key = "me_top_brand") {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MeCardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp)
+                    .border(0.9.dp, GlassSoftRim, RoundedCornerShape(22.dp))
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.cinedor_logo),
-                        contentDescription = appName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val now = System.currentTimeMillis()
-                                secretTapCount = if (now - lastSecretTapMs <= 2500L) secretTapCount + 1 else 1
-                                lastSecretTapMs = now
-                                if (secretTapCount >= 7) {
-                                    secretTapCount = 0
-                                    onOpenSecretControl()
-                                }
-                            }
-                            .testTag("me_brand_logo")
-                    )
-                    Column {
-                        Text(
-                            text = appName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
-                            ),
-                            color = TextPrimary
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(
+                                    CinedorTintedSurface.copy(alpha = 0.72f),
+                                    MeCardSurface,
+                                    ObsidianSurface
+                                )
+                            )
                         )
-                        Text(
-                            text = "HD Streaming & Offline Cinema",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.cinedor_logo),
+                                contentDescription = appName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, CinemaCoral.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val now = System.currentTimeMillis()
+                                        secretTapCount = if (now - lastSecretTapMs <= 2500L) secretTapCount + 1 else 1
+                                        lastSecretTapMs = now
+                                        if (secretTapCount >= 7) {
+                                            secretTapCount = 0
+                                            onOpenSecretControl()
+                                        }
+                                    }
+                                    .testTag("me_brand_logo")
+                            )
+                            Column {
+                                Text(
+                                    text = appName,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 20.sp
+                                    ),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Nocturne OLED Cinema • v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CinedorPink
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { activeSheet = MeSheetType.SETTINGS },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(ObsidianSurfaceVariant.copy(alpha = 0.75f))
+                                .border(0.7.dp, GlassSoftRim, CircleShape)
+                                .testTag("me_top_settings_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = MeIconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 3-Column Glass Quick Stats Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ProfileStatTile(
+                            value = watchlist.size.toString(),
+                            label = "My List",
+                            accent = CinedorPink,
+                            onClick = { activeSheet = MeSheetType.MY_LIST },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProfileStatTile(
+                            value = history.size.toString(),
+                            label = "Watched",
+                            accent = TextPrimary,
+                            onClick = { activeSheet = MeSheetType.HISTORY },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProfileStatTile(
+                            value = readyDownloadsCount.toString(),
+                            label = "Vault",
+                            accent = LiveEmerald,
+                            onClick = onOpenDownloadsTab,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                }
-
-                IconButton(
-                    onClick = { activeSheet = MeSheetType.SETTINGS },
-                    modifier = Modifier.testTag("me_top_settings_icon")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = MeIconTint,
-                        modifier = Modifier.size(23.dp)
-                    )
                 }
             }
         }
@@ -219,11 +282,12 @@ fun LibraryProfileScreen(
         // GROUP CARD 1: Watch History (with landscape preview strip) + My List + Reminders + Offline Downloads
         item(key = "me_group_library") {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MeCardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 16.dp)
+                    .border(0.8.dp, GlassSoftRim, RoundedCornerShape(20.dp))
             ) {
                 Column {
                     // Watch History Row
@@ -342,11 +406,12 @@ fun LibraryProfileScreen(
         // GROUP CARD 2: Community / Support (if configured) & My Activity Summary
         item(key = "me_group_activity") {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MeCardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 16.dp)
+                    .border(0.8.dp, GlassSoftRim, RoundedCornerShape(20.dp))
             ) {
                 Column {
                     if (supportUrl.isNotBlank()) {
@@ -378,11 +443,12 @@ fun LibraryProfileScreen(
         // GROUP CARD 3: Settings + Family-Safe Mode + Share App
         item(key = "me_group_settings") {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MeCardSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 16.dp)
+                    .border(0.8.dp, GlassSoftRim, RoundedCornerShape(20.dp))
             ) {
                 Column {
                     CleanMeRow(
@@ -942,6 +1008,41 @@ private fun WatchHistoryLandscapeCard(
 }
 
 @Composable
+private fun ProfileStatTile(
+    value: String,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianSurface.copy(alpha = 0.85f))
+            .border(0.75.dp, GlassSoftRim, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 19.sp
+            ),
+            color = accent
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun CleanMeRow(
     icon: ImageVector,
     title: String,
@@ -955,27 +1056,35 @@ private fun CleanMeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MeIconTint,
-                modifier = Modifier.size(23.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ObsidianSurfaceVariant.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MeIconTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 16.sp
+                    fontSize = 15.5.sp
                 ),
                 color = TextPrimary,
                 maxLines = 1,
@@ -1008,15 +1117,15 @@ private fun CleanMeRow(
             if (!redPillBadge.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(CircleShape)
                         .background(HotBadgeRed)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp)
                 ) {
                     Text(
                         text = redPillBadge,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 10.sp
+                            fontSize = 9.5.sp
                         ),
                         color = Color.White
                     )
@@ -1025,7 +1134,7 @@ private fun CleanMeRow(
             if (!trailingText.isNullOrBlank()) {
                 Text(
                     text = trailingText,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
                     color = TextSecondary
                 )
             }
@@ -1033,7 +1142,7 @@ private fun CleanMeRow(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = title,
                 tint = TextMuted,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }

@@ -67,10 +67,16 @@ import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadedMediaItem
 import com.example.data.local.formatBytesDisplay
 import com.example.data.model.MediaItem
+import com.example.ui.components.PosterCard
+import com.example.ui.components.SectionHeaderRow
+import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinedorEmerald
+import com.example.ui.theme.CinedorGradientColors
 import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.GlassSoftRim
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -114,9 +120,9 @@ fun DownloadsScreen(
             .background(ObsidianBackground)
             .statusBarsPadding()
             .testTag("downloads_screen"),
-        contentPadding = PaddingValues(bottom = 104.dp)
+        contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        // Top Header Bar: Bold "Downloads" + sleek dark pill CTA on right
+        // Editorial Offline Vault Top Header
         item(key = "downloads_top_bar") {
             Row(
                 modifier = Modifier
@@ -125,21 +131,29 @@ fun DownloadsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Downloads",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 26.sp,
-                        letterSpacing = (-0.3).sp
-                    ),
-                    color = TextPrimary
-                )
+                Column {
+                    Text(
+                        text = "Offline Vault",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 26.sp,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${formatBytesDisplay(availableStorageBytes)} free on device",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
+                }
 
                 if (downloads.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFF1E222A))
+                            .background(ObsidianCard)
+                            .border(0.8.dp, ErrorRed.copy(alpha = 0.35f), CircleShape)
                             .clickable { showClearConfirm = true }
                             .padding(horizontal = 14.dp, vertical = 9.dp)
                             .testTag("downloads_clear_all_button"),
@@ -150,7 +164,7 @@ fun DownloadsScreen(
                             imageVector = CinedorIcons.DeleteSweep,
                             contentDescription = "Clear all downloads",
                             tint = ErrorRed,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = "Clear All",
@@ -162,7 +176,8 @@ fun DownloadsScreen(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFF1E222A))
+                            .background(ObsidianCard)
+                            .border(0.8.dp, GlassSoftRim, CircleShape)
                             .clickable(onClick = onExploreClick)
                             .padding(horizontal = 14.dp, vertical = 9.dp)
                             .testTag("downloads_top_explore_pill"),
@@ -172,62 +187,41 @@ fun DownloadsScreen(
                         Icon(
                             imageVector = CinedorIcons.FolderCopy,
                             contentDescription = "Browse movies",
-                            tint = CinedorEmerald,
-                            modifier = Modifier.size(18.dp)
+                            tint = CinemaCoral,
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = "Browse",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = CinedorEmerald
+                            color = TextPrimary
                         )
                     }
                 }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.8.dp)
         }
 
-        // Sub-Header Row: "Downloaded" + real live free device storage ("166.6GB available")
-        item(key = "downloads_subheader") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Downloaded",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp
-                    ),
-                    color = TextPrimary
-                )
-                Text(
-                    text = "${formatBytesDisplay(availableStorageBytes)} available",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    color = TextSecondary
-                )
-            }
-        }
-
-        // High-Contrast Pill Filter Row (Pure White Active Pill / Dark Charcoal Inactive Pills)
+        // High-Contrast Pill Filter Row
         item(key = "downloads_filter_pills") {
             val pills = listOf(
-                "CineDrop",
-                "Offline Ready $completedCount",
-                "In Progress $inProgressCount"
+                "All (${downloads.size})",
+                "Ready $completedCount",
+                "Active $inProgressCount"
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 items(pills.indices.toList()) { idx ->
                     val selected = selectedFilter == idx
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else Color(0xFF1C1F26))
+                            .background(if (selected) TextPrimary else ObsidianCard)
+                            .border(
+                                0.8.dp,
+                                if (selected) TextPrimary else GlassSoftRim,
+                                CircleShape
+                            )
                             .clickable { selectedFilter = idx }
                             .padding(horizontal = 18.dp, vertical = 9.dp)
                             .testTag("downloads_filter_$idx"),
@@ -236,56 +230,72 @@ fun DownloadsScreen(
                         Text(
                             text = pills[idx],
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 14.sp
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontSize = 13.5.sp
                             ),
-                            color = if (selected) Color(0xFF0E1014) else Color(0xFFB4BAC6)
+                            color = if (selected) ObsidianBackground else TextSecondary
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         if (filteredList.isEmpty()) {
-            // Exact Clean Minimal Empty State matching Screenshot 3
+            // Sleek Frosted Glass Empty Vault Card
             item(key = "downloads_empty") {
-                Column(
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ObsidianCard,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 26.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .border(0.8.dp, GlassSoftRim, RoundedCornerShape(22.dp))
                 ) {
-                    EmptyVaultBoxIllustration(modifier = Modifier.size(118.dp))
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = if (downloads.isEmpty()) {
-                            "Your downloads will show up here"
-                        } else {
-                            "No downloads in this category"
-                        },
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF23262E))
-                            .clickable(onClick = onExploreClick)
-                            .padding(horizontal = 22.dp, vertical = 12.dp)
-                            .testTag("downloads_explore_cta"),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        EmptyVaultBoxIllustration(modifier = Modifier.size(108.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Find more free sources",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp
-                            ),
-                            color = Color(0xFFD8DCE6)
+                            text = if (downloads.isEmpty()) {
+                                "Your offline cinema vault is empty"
+                            } else {
+                                "No downloads in this filter"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Save movies & episodes in HD to watch anywhere without internet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(CinedorGradientColors))
+                                .clickable(onClick = onExploreClick)
+                                .padding(horizontal = 24.dp, vertical = 12.dp)
+                                .testTag("downloads_explore_cta"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Discover Movies & Series",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp
+                                ),
+                                color = ObsidianBackground
+                            )
+                        }
                     }
                 }
             }
@@ -301,20 +311,12 @@ fun DownloadsScreen(
             }
         }
 
-        // Live "For You" Recommendation Shelf below (matching Screenshot 3!)
+        // Live "Recommended For You" Frameless Poster Grid
         if (forYouRecommendations.isNotEmpty()) {
             item(key = "downloads_for_you_section") {
-                Spacer(modifier = Modifier.height(18.dp))
-                Text(
-                    text = "For You",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp
-                    ),
-                    color = TextPrimary,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeaderRow(title = "Recommended For You")
+                Spacer(modifier = Modifier.height(14.dp))
 
                 val rows = remember(forYouRecommendations) {
                     forYouRecommendations.take(9).chunked(3)
@@ -323,7 +325,7 @@ fun DownloadsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     rows.forEach { rowItems ->
                         Row(
@@ -331,53 +333,11 @@ fun DownloadsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowItems.forEach { media ->
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onOpenMedia(media) }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(0.68f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ObsidianCard)
-                                    ) {
-                                        AsyncImage(
-                                            model = media.posterUrl,
-                                            contentDescription = media.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        if (media.rating.isNotBlank() && media.rating != "0.0") {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(6.dp)
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(Color.Black.copy(alpha = 0.72f))
-                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = media.rating,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 10.sp
-                                                    ),
-                                                    color = CinedorEmerald
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(5.dp))
-                                    Text(
-                                        text = media.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                PosterCard(
+                                    item = media,
+                                    onClick = { onOpenMedia(media) },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             repeat(3 - rowItems.size) {
                                 Spacer(modifier = Modifier.weight(1f))
@@ -601,13 +561,13 @@ private fun DownloadItemCard(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(CinedorEmerald),
+                                .background(LiveEmerald),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Play offline",
-                                tint = Color.White,
+                                tint = ObsidianBackground,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -656,7 +616,7 @@ private fun DownloadItemCard(
                     Text(
                         text = item.episodeLabel,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = CinedorEmerald
+                        color = if (isReady) LiveEmerald else CinedorEmerald
                     )
                     Text("•", color = TextMuted, fontSize = 11.sp)
                     Text(
@@ -679,13 +639,13 @@ private fun DownloadItemCard(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = CinedorEmerald,
+                                tint = LiveEmerald,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = "Offline Ready • Tap to Watch",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = CinedorEmerald
+                                color = LiveEmerald
                             )
                         }
                     }

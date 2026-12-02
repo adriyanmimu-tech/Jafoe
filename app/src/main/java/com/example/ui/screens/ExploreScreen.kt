@@ -1084,13 +1084,11 @@ fun ExploreScreen(
                         val filteredList = itemsState.data
                             .distinctBy { it.title.lowercase().trim() }
 
-                        val recommendedFallback = remember(filteredList, state.rankedCharts, state.hotSearches) {
-                            val shownTitles = filteredList.map { it.title.lowercase().trim() }.toSet()
-                            state.rankedCharts.values.flatten()
-                                .filterNot { it.title.lowercase().trim() in shownTitles }
-                                .distinctBy { it.title.lowercase().trim() }
-                                .take(10)
-                        }
+                        val shownTitles = filteredList.map { it.title.lowercase().trim() }.toSet()
+                        val recommendedFallback = state.rankedCharts.values.flatten()
+                            .filterNot { it.title.lowercase().trim() in shownTitles }
+                            .distinctBy { it.title.lowercase().trim() }
+                            .take(10)
 
                         if (filteredList.isEmpty()) {
                             item(key = "explore_empty") {

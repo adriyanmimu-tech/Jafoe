@@ -1081,74 +1081,23 @@ fun ExploreScreen(
                     }
 
                     is UiState.Success -> {
-                        val allList = itemsState.data
-                        val mbCount = allList.count { !it.source.equals("movielinkbd", ignoreCase = true) }
-                        val mlbdCount = allList.count { it.source.equals("movielinkbd", ignoreCase = true) }
-                        val filteredList = when (state.resultSourceFilter) {
-                            ContentSource.ALL -> allList
-                            ContentSource.MOVIEBOX -> allList.filter { !it.source.equals("movielinkbd", ignoreCase = true) }
-                            ContentSource.MOVIELINKBD -> allList.filter { it.source.equals("movielinkbd", ignoreCase = true) }
-                        }
+                        val filteredList = itemsState.data
+                            .distinctBy { it.title.lowercase().trim() }
 
-                        if (allList.isNotEmpty()) {
-                            item(key = "results_source_filter_bar") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val filterSpecs = listOf(
-                                        Triple(ContentSource.ALL, "All (${allList.size})", "source_filter_all"),
-                                        Triple(ContentSource.MOVIEBOX, "Server 1 ($mbCount)", "source_filter_moviebox"),
-                                        Triple(ContentSource.MOVIELINKBD, "Server 2 ($mlbdCount)", "source_filter_movielinkbd")
-                                    )
-                                    items(filterSpecs) { (src, label, tag) ->
-                                        val selected = state.resultSourceFilter == src
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { onSelectResultSourceFilter(src) },
-                                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                                            shape = CircleShape,
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = if (src == ContentSource.MOVIELINKBD) {
-                                                    ElectricCyanContainer
-                                                } else {
-                                                    CinemaTintedSurface
-                                                },
-                                                selectedLabelColor = if (src == ContentSource.MOVIELINKBD) {
-                                                    ElectricCyan
-                                                } else {
-                                                    CinemaPeach
-                                                },
-                                                containerColor = ObsidianCard,
-                                                labelColor = TextSecondary
-                                            ),
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = selected,
-                                                borderColor = ObsidianBorder,
-                                                selectedBorderColor = if (src == ContentSource.MOVIELINKBD) ElectricCyan else CinemaCoral
-                                            ),
-                                            modifier = Modifier.testTag(tag)
-                                        )
-                                    }
-                                }
-                            }
+                        val recommendedFallback = remember(filteredList, state.rankedCharts, state.hotSearches) {
+                            val shownTitles = filteredList.map { it.title.lowercase().trim() }.toSet()
+                            state.rankedCharts.values.flatten()
+                                .filterNot { it.title.lowercase().trim() in shownTitles }
+                                .distinctBy { it.title.lowercase().trim() }
+                                .take(10)
                         }
 
                         if (filteredList.isEmpty()) {
                             item(key = "explore_empty") {
                                 EmptyLibraryCard(
                                     icon = Icons.Rounded.Search,
-                                    title = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
-                                        "No ${state.resultSourceFilter.label} results"
-                                    } else {
-                                        stringResource(R.string.explore_no_results)
-                                    },
-                                    subtitle = if (allList.isNotEmpty() && state.resultSourceFilter != ContentSource.ALL) {
-                                        "Tap \"All (${allList.size})\" above to view results from all servers."
-                                    } else {
-                                        stringResource(R.string.explore_no_results_sub)
-                                    }
+                                    title = stringResource(R.string.explore_no_results),
+                                    subtitle = stringResource(R.string.explore_no_results_sub)
                                 )
                             }
                         } else {
@@ -1206,6 +1155,47 @@ fun ExploreScreen(
                                                 Text(stringResource(R.string.explore_load_more), color = TextPrimary)
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (recommendedFallback.isNotEmpty() && (filteredList.size < 6 || state.hasSubmittedSearch)) {
+                            item(key = "search_recommended_strip") {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                SectionHeaderRow(title = "Recommended For You")
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                ) {
+                                    items(
+                                        recommendedFallback,
+                                        key = { "srec_${it.source}_${it.id}" }
+                                    ) { recItem ->
+                                        PosterCard(
+                                            item = recItem,
+                                            onClick = { onOpenMedia(recItem) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (trendingChips.isNotEmpty() && state.hasSubmittedSearch) {
+                            item(key = "search_related_names") {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                SectionHeaderRow(title = "Popular Searches")
+                                FlowRow(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    trendingChips.take(8).forEach { tagName ->
+                                        SearchTagChip(
+                                            text = tagName,
+                                            onClick = { onExecuteSearch(tagName) }
+                                        )
                                     }
                                 }
                             }

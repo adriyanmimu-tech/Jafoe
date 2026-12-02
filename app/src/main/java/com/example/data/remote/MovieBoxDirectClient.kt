@@ -384,12 +384,15 @@ class MovieBoxDirectClient {
 
         val parsed = homeDeferred.await()
         val hasPrimaryHome = parsed != null && (parsed.banners.isNotEmpty() || parsed.sections.isNotEmpty())
-        // Single shared deadline instead of stacking 950 + 850 + 850ms sequentially
-        val sharedDeadlineAt = System.currentTimeMillis() + if (hasPrimaryHome) 550L else 2000L
-        fun remainingMs(minMs: Long = 80L): Long =
+        // Allow enough parallel window so Trending, Sports, and Upcoming land reliably on 4G
+        val sharedDeadlineAt = System.currentTimeMillis() + if (hasPrimaryHome) 1350L else 2600L
+        fun remainingMs(minMs: Long = 120L): Long =
             (sharedDeadlineAt - System.currentTimeMillis()).coerceAtLeast(minMs)
 
-        val trending = withTimeoutOrNull(remainingMs()) { trendingDeferred.await() }.orEmpty()
+        val trending = withTimeoutOrNull(remainingMs(320L)) { trendingDeferred.await() }.orEmpty()
+            .ifEmpty {
+                runCatching { withTimeoutOrNull(1200L) { getRanking(1, lang, safeMode) }.orEmpty() }.getOrDefault(emptyList())
+            }
         val sports = parsed?.sportsMatches.orEmpty().ifEmpty {
             withTimeoutOrNull(remainingMs(60L)) { sportsDeferred.await() }.orEmpty()
         }

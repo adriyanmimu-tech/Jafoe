@@ -52,7 +52,7 @@ class UserPreferencesRepository(context: Context) {
             rawRecent.split("\u001F").map { it.trim() }.filter { it.isNotBlank() }
         }
         UserPreferences(
-            source = ContentSource.fromApi(prefs[Keys.SOURCE]),
+            source = ContentSource.ALL,
             language = ContentLanguage.fromCode(prefs[Keys.LANGUAGE]),
             safeMode = prefs[Keys.SAFE_MODE] ?: true,
             customApiKey = prefs[Keys.CUSTOM_API_KEY].orEmpty(),

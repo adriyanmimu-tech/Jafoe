@@ -205,46 +205,59 @@ fun HomeScreen(
         }
     }
 
-    val allPool = remember(successFeed) {
+    val heroPool = remember(successFeed) {
         if (successFeed == null) {
             emptyList()
         } else {
-            (successFeed.trendingItems + successFeed.sections.flatMap { it.items })
-                .distinctBy { "${it.source.lowercase()}:${it.id}" }
+            val trending = successFeed.trendingItems
+            val sections = successFeed.sections.flatMap { it.items }
+            (trending + sections).distinctBy { "${it.source.lowercase()}:${it.id}" }
         }
     }
-    val genrePreviews = remember(allPool) {
-        allPool.mapNotNull { it.posterUrl.ifBlank { null } }
+    val genrePreviews = remember(heroPool) {
+        heroPool.mapNotNull { it.posterUrl.ifBlank { null } }
     }
 
-    val trendingMovies = remember(allPool, selectedMovieSubTab, homeState.subTabMovies) {
+    val trendingMovies = remember(successFeed, heroPool, selectedMovieSubTab, homeState.subTabMovies) {
         if (selectedMovieSubTab != "Cinema" && homeState.subTabMovies.isNotEmpty()) {
-            homeState.subTabMovies.take(12)
+            homeState.subTabMovies.take(15)
         } else {
-            val moviesOnly = allPool.filter { it.mediaType == MediaCategoryType.MOVIE }.ifEmpty { allPool }
+            // Preserve true trending order first before topping up from sections
+            val orderedTrending = successFeed?.trendingItems.orEmpty()
+            val prioritizedPool = (orderedTrending + heroPool)
+                .distinctBy { it.title.lowercase().trim() }
+            val moviesOnly = prioritizedPool.filter {
+                it.mediaType == MediaCategoryType.MOVIE ||
+                    (it.mediaType != MediaCategoryType.SERIES &&
+                        it.mediaType != MediaCategoryType.ANIME &&
+                        it.mediaType != MediaCategoryType.DRAMA)
+            }.ifEmpty { prioritizedPool }
             when (selectedMovieSubTab) {
                 "New Bengali" -> moviesOnly.filter {
                     it.title.contains("bengali", true) ||
                         it.title.contains("bangla", true) ||
                         it.languageBadge.contains("ben", true) ||
                         it.source.equals("movielinkbd", true)
-                }
+                }.ifEmpty { moviesOnly }
                 "Bollywood" -> moviesOnly.filter {
                     it.title.contains("hindi", true) ||
                         it.languageBadge.contains("hindi", true) ||
                         it.country.contains("india", true)
-                }
+                }.ifEmpty { moviesOnly }
                 "TOP Movies" -> moviesOnly.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
                 else -> moviesOnly
             }.take(12)
         }
     }
 
-    val trendingSeries = remember(allPool, selectedSeriesSubTab, homeState.subTabSeries) {
+    val trendingSeries = remember(successFeed, heroPool, selectedSeriesSubTab, homeState.subTabSeries) {
         if (selectedSeriesSubTab != "Top Series" && homeState.subTabSeries.isNotEmpty()) {
-            homeState.subTabSeries.take(12)
+            homeState.subTabSeries.take(15)
         } else {
-            val seriesOnly = allPool.filter {
+            val orderedTrending = successFeed?.trendingItems.orEmpty()
+            val prioritizedPool = (orderedTrending + heroPool)
+                .distinctBy { it.title.lowercase().trim() }
+            val seriesOnly = prioritizedPool.filter {
                 it.mediaType == MediaCategoryType.SERIES ||
                     it.mediaType == MediaCategoryType.ANIME ||
                     it.mediaType == MediaCategoryType.DRAMA
@@ -253,19 +266,27 @@ fun HomeScreen(
                 "Anime" -> seriesOnly.filter {
                     it.mediaType == MediaCategoryType.ANIME ||
                         it.genres.any { g -> g.contains("anim", true) }
-                }
+                }.ifEmpty { seriesOnly }
                 "Asian Drama" -> seriesOnly.filter {
                     it.country.contains("korea", true) ||
                         it.country.contains("china", true) ||
                         it.genres.any { g -> g.contains("drama", true) }
-                }
+                }.ifEmpty { seriesOnly }
                 "Indian Drama" -> seriesOnly.filter {
                     it.country.contains("india", true) ||
                         it.languageBadge.contains("hindi", true)
-                }
-                else -> seriesOnly.ifEmpty { allPool.reversed() }
+                }.ifEmpty { seriesOnly }
+                else -> seriesOnly.ifEmpty { prioritizedPool.reversed() }
             }.take(12)
         }
+    }
+
+    // Items not yet shown in Trending Movies / Series so bottom Most Popular stays clean & non-repetitive
+    val unseenPopularPool = remember(heroPool, trendingMovies, trendingSeries) {
+        val shownKeys = (trendingMovies + trendingSeries).map { it.title.lowercase().trim() }.toSet()
+        heroPool.filterNot { it.title.lowercase().trim() in shownKeys }
+            .ifEmpty { heroPool }
+            .distinctBy { it.title.lowercase().trim() }
     }
 
     val leagueTabs = remember(successFeed?.sportsMatches, homeState.sportsLeagues) {
@@ -734,12 +755,12 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (allPool.size >= 6) {
+                            if (unseenPopularPool.size >= 6) {
                                 item(key = "most_trending_header") {
                                     SectionHeaderRow(title = stringResource(R.string.most_popular))
                                     Spacer(modifier = Modifier.height(12.dp))
                                 }
-                                val popularRows = allPool.take(18).chunked(3)
+                                val popularRows = unseenPopularPool.take(18).chunked(3)
                                 itemsIndexed(
                                     popularRows,
                                     key = { idx, row -> "pop_${idx}_${row.firstOrNull()?.id.orEmpty()}" }
@@ -815,12 +836,6 @@ private fun FloatingHomeTopBar(
         }
     }
 
-    val sourceLabel = when (source) {
-        ContentSource.ALL -> stringResource(R.string.source_all)
-        ContentSource.MOVIEBOX -> stringResource(R.string.source_s1)
-        ContentSource.MOVIELINKBD -> stringResource(R.string.source_s2)
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -853,7 +868,7 @@ private fun FloatingHomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Crisp Brand + Readable Server Switcher Pill
+            // Clean Unified CineNova Brand Pill (merges all sources together without Server 1/2 split)
             Row(
                 modifier = Modifier
                     .height(44.dp)
@@ -861,25 +876,17 @@ private fun FloatingHomeTopBar(
                     .background(if (isScrolled) ObsidianCard.copy(alpha = 0.96f) else GlassPillSurface)
                     .border(
                         width = 0.9.dp,
-                        color = if (source == ContentSource.ALL) GlassHairline else CinemaCoral.copy(alpha = 0.55f),
+                        color = GlassHairline,
                         shape = CircleShape
                     )
-                    .clickable {
-                        val next = when (source) {
-                            ContentSource.ALL -> ContentSource.MOVIEBOX
-                            ContentSource.MOVIEBOX -> ContentSource.MOVIELINKBD
-                            ContentSource.MOVIELINKBD -> ContentSource.ALL
-                        }
-                        onCycleSource(next)
-                    }
-                    .padding(start = 5.dp, end = 11.dp)
+                    .padding(start = 5.dp, end = 12.dp)
                     .testTag("source_switcher_chip"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.cinenova_logo),
-                    contentDescription = "CineNova",
+                    contentDescription = stringResource(R.string.app_name),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(32.dp)
@@ -890,16 +897,10 @@ private fun FloatingHomeTopBar(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(
-                            when (source) {
-                                ContentSource.ALL -> LiveEmerald
-                                ContentSource.MOVIEBOX -> CinemaCoral
-                                ContentSource.MOVIELINKBD -> CinemaAmber
-                            }
-                        )
+                        .background(LiveEmerald)
                 )
                 Text(
-                    text = sourceLabel,
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp

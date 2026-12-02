@@ -873,15 +873,15 @@ object CinePulseJsonParser {
             is JSONArray -> extract(root)
             is JSONObject -> {
                 listOf(
-                    "everyoneSearch", "suggestions", "suggestList", "wordList",
-                    "items", "list", "keywords", "hotSearch", "results",
+                    "everyoneSearch", "suggestions", "suggestList", "suggest", "wordList",
+                    "words", "titles", "items", "list", "keywords", "hotSearch", "results",
                     "data", "moviebox", "movielinkbd"
                 ).forEach { k ->
                     val node = root.opt(k)
                     when (node) {
                         is JSONArray -> extract(node)
                         is JSONObject -> {
-                            listOf("items", "list", "wordList", "suggestions").forEach { subKey ->
+                            listOf("items", "list", "wordList", "words", "suggestions", "suggestList").forEach { subKey ->
                                 node.optJSONArray(subKey)?.let { extract(it) }
                             }
                         }

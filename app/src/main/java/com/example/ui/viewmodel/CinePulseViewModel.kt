@@ -28,6 +28,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.SportsMatch
 import com.example.data.model.StaffDetail
 import com.example.data.model.StreamOption
+import com.example.data.remote.BanglaSubtitleEngine
 import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.CinePulseApiException
 import com.example.data.remote.MovieBoxDirectClient
@@ -138,7 +139,9 @@ class CinePulseViewModel(
     private var suggestJob: Job? = null
     private var detailJob: Job? = null
     private var streamJob: Job? = null
+    private var captionResolveJob: Job? = null
     private var staffJob: Job? = null
+    private var userDisabledCaptionForSession: Boolean = false
     private var lastSavedProgressMs: Long = -1L
 
     init {
@@ -675,9 +678,10 @@ class CinePulseViewModel(
         } else {
             emptyList()
         }
+        val fromSubTabs = _homeState.value.subTabMovies + _homeState.value.subTabSeries
         val fromCharts = _exploreState.value.rankedCharts.values.flatten()
         val fromUpdates = _homeState.value.updates24h
-        return (fromHome + fromCharts + fromUpdates)
+        return (fromHome + fromSubTabs + fromCharts + fromUpdates)
             .filter { it.title.isNotBlank() }
             .distinctBy { "${it.source.lowercase()}:${it.id.ifBlank { it.title.lowercase() }}" }
     }
@@ -755,7 +759,7 @@ class CinePulseViewModel(
         if (trimmed.length < 2) return
 
         suggestJob = viewModelScope.launch {
-            delay(200)
+            delay(180)
             val prefs = preferences.value
             val (remoteNames, remoteMovies) = supervisorScope {
                 val namesDef = async {
@@ -766,9 +770,9 @@ class CinePulseViewModel(
                     }.orEmpty()
                 }
                 val moviesDef = async {
-                    withTimeoutOrNull(2500L) {
+                    withTimeoutOrNull(2600L) {
                         runCatching {
-                            apiClient.search(trimmed, 1, prefs.source, prefs.safeMode, prefs.language.code)
+                            apiClient.quickSuggestMovies(trimmed, prefs.safeMode, prefs.language.code)
                         }.getOrDefault(emptyList())
                     }.orEmpty()
                 }
@@ -787,7 +791,7 @@ class CinePulseViewModel(
                         .thenByDescending { it.title.lowercase().contains(trimmed.lowercase()) }
                         .thenByDescending { it.posterUrl.isNotBlank() }
                 )
-                .take(6)
+                .take(8)
 
             val mergedNames = rankNameSuggestions(
                 remoteNames + mergedMovies.map { it.title } + localNames,
@@ -1237,6 +1241,8 @@ class CinePulseViewModel(
     ) {
         detailJob?.cancel()
         streamJob?.cancel()
+        captionResolveJob?.cancel()
+        userDisabledCaptionForSession = false
         lastSavedProgressMs = -1L
 
         val historyMatch = (historyState.value as? UiState.Success)?.data?.firstOrNull {
@@ -1353,16 +1359,30 @@ class CinePulseViewModel(
                         fallbackStreams = detail.streams
                     )
                 } else if (canUseEmbeddedStreams && (!speculativeStarted || !_detailState.value.isStreamLoading)) {
+                    val orderedEmbedded = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(detail.captions)
+                    val initialAutoCap = if (!userDisabledCaptionForSession) {
+                        BanglaSubtitleEngine.pickPreferredBanglaTrack(orderedEmbedded)
+                    } else {
+                        null
+                    }
                     _detailState.update {
                         it.copy(
                             streams = detail.streams,
                             selectedStream = pickPreferredStream(detail.streams),
-                            captions = detail.captions,
-                            selectedCaption = null,
+                            captions = orderedEmbedded,
+                            selectedCaption = initialAutoCap,
                             isStreamLoading = false,
                             streamError = null
                         )
                     }
+                    startBanglaCaptionResolution(
+                        item = detail.item,
+                        season = effectiveSeason,
+                        episode = effectiveEpisode,
+                        isMovie = resolvedIsMovie,
+                        initialCaptions = orderedEmbedded,
+                        streams = detail.streams
+                    )
                 } else if (!speculativeStarted || (currentStreams.isEmpty() && !_detailState.value.isStreamLoading)) {
                     loadStreamForEpisode(
                         item = detail.item,
@@ -1425,6 +1445,8 @@ class CinePulseViewModel(
 
     fun selectEpisode(season: Int, episode: Int) {
         val item = _detailState.value.selectedItem ?: return
+        userDisabledCaptionForSession = false
+        captionResolveJob?.cancel()
         _detailState.update {
             it.copy(
                 isMovie = false,
@@ -1486,13 +1508,19 @@ class CinePulseViewModel(
                     (_detailState.value.detailState as? UiState.Success)?.data?.streams.orEmpty()
                 }
                 val resolvedStreams = fetchedStreams.ifEmpty { detailFallback }
+                val orderedCaptions = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(captions)
+                val initialAutoCap = if (!userDisabledCaptionForSession) {
+                    BanglaSubtitleEngine.pickPreferredBanglaTrack(orderedCaptions)
+                } else {
+                    null
+                }
                 _detailState.update {
                     it.copy(
                         streams = resolvedStreams,
                         selectedStream = pickPreferredStream(resolvedStreams),
                         failedStreamUrls = emptySet(),
-                        captions = captions,
-                        selectedCaption = null,
+                        captions = orderedCaptions,
+                        selectedCaption = initialAutoCap,
                         isStreamLoading = false,
                         streamError = if (resolvedStreams.isEmpty()) {
                             if (isMovie) {
@@ -1506,25 +1534,14 @@ class CinePulseViewModel(
                     )
                 }
 
-                if (captions.isEmpty() && resolvedStreams.isNotEmpty() && item.id.isNotBlank()) {
-                    val firstStreamId = resolvedStreams.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
-                    if (firstStreamId.isNotBlank()) {
-                        launch {
-                            val bgCaptions = runCatching {
-                                apiClient.getCaptions(item.id, firstStreamId, item.detailPath)
-                            }.getOrDefault(emptyList())
-                            if (bgCaptions.isNotEmpty()) {
-                                _detailState.update { cur ->
-                                    if (cur.selectedItem?.id == item.id && cur.captions.isEmpty()) {
-                                        cur.copy(captions = bgCaptions)
-                                    } else {
-                                        cur
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                startBanglaCaptionResolution(
+                    item = item,
+                    season = season,
+                    episode = episode,
+                    isMovie = isMovie,
+                    initialCaptions = orderedCaptions,
+                    streams = resolvedStreams
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1635,7 +1652,53 @@ class CinePulseViewModel(
         }
     }
 
+    private fun startBanglaCaptionResolution(
+        item: MediaItem,
+        season: Int,
+        episode: Int,
+        isMovie: Boolean,
+        initialCaptions: List<CaptionTrack>,
+        streams: List<StreamOption>
+    ) {
+        if (BanglaSubtitleEngine.pickPreferredBanglaTrack(initialCaptions) != null) return
+        captionResolveJob?.cancel()
+        val firstStreamId = streams.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
+        captionResolveJob = viewModelScope.launch {
+            val resolvedCaptions = runCatching {
+                apiClient.ensureBanglaCaptions(
+                    item = item,
+                    season = season,
+                    episode = episode,
+                    isMovie = isMovie,
+                    existingCaptions = initialCaptions,
+                    firstStreamId = firstStreamId
+                )
+            }.getOrDefault(initialCaptions)
+
+            if (resolvedCaptions.isNotEmpty()) {
+                val banglaTrack = BanglaSubtitleEngine.pickPreferredBanglaTrack(resolvedCaptions)
+                _detailState.update { cur ->
+                    if (cur.selectedItem?.id == item.id &&
+                        (isMovie || (cur.selectedSeason == season && cur.selectedEpisode == episode))
+                    ) {
+                        val mergedList = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(
+                            resolvedCaptions + cur.captions
+                        )
+                        val autoPick = cur.selectedCaption ?: if (!userDisabledCaptionForSession) banglaTrack else null
+                        cur.copy(
+                            captions = mergedList,
+                            selectedCaption = autoPick
+                        )
+                    } else {
+                        cur
+                    }
+                }
+            }
+        }
+    }
+
     fun selectCaptionTrack(track: CaptionTrack?) {
+        userDisabledCaptionForSession = (track == null)
         _detailState.update { it.copy(selectedCaption = track) }
     }
 
@@ -1780,6 +1843,8 @@ class CinePulseViewModel(
         }
         detailJob?.cancel()
         streamJob?.cancel()
+        captionResolveJob?.cancel()
+        userDisabledCaptionForSession = false
         lastSavedProgressMs = -1L
 
         val historyMatch = (historyState.value as? UiState.Success)?.data?.firstOrNull {

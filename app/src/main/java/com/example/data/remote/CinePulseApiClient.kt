@@ -266,23 +266,22 @@ class CinePulseApiClient(
             val upcomingDeferred = async { runCatching { getUpcoming(source, safeMode, language.code) }.getOrDefault(emptyList()) }
             val trendingDeferred = async { runCatching { getTrending(source, safeMode, language.code) }.getOrDefault(emptyList()) }
 
-            // Wait for fast MovieBox Direct first, then apply ONE tight shared deadline
-            // so Home banners & posters start loading immediately instead of stalling 4–6 seconds!
-            val directFeed = withTimeoutOrNull(2600L) { directDeferred.await() }
+            // Wait for fast MovieBox Direct first, then apply ONE shared deadline so both sites merge cleanly
+            val directFeed = withTimeoutOrNull(2800L) { directDeferred.await() }
             val hasFastPrimary = directFeed != null && (directFeed.sections.isNotEmpty() || directFeed.banners.isNotEmpty())
-            val sharedGraceMs = if (hasFastPrimary) 900L else 4200L
+            val sharedGraceMs = if (hasFastPrimary) 1600L else 4200L
             val mergeDeadlineAt = System.currentTimeMillis() + sharedGraceMs
-            fun remainingMs(minMs: Long = 80L): Long =
+            fun remainingMs(minMs: Long = 120L): Long =
                 (mergeDeadlineAt - System.currentTimeMillis()).coerceAtLeast(minMs)
 
-            val workerFeed = withTimeoutOrNull(remainingMs(if (hasFastPrimary) 120L else 2800L)) { workerDeferred.await() }
-            val directMlbdFeed = withTimeoutOrNull(remainingMs(if (source == ContentSource.MOVIELINKBD) 3600L else 120L)) {
+            val workerFeed = withTimeoutOrNull(remainingMs(if (hasFastPrimary) 300L else 2800L)) { workerDeferred.await() }
+            val directMlbdFeed = withTimeoutOrNull(remainingMs(if (source == ContentSource.MOVIELINKBD) 3600L else 700L)) {
                 directMlbdDeferred.await()
             }
             val workerMlbdFeed = if (directMlbdFeed != null && (directMlbdFeed.sections.isNotEmpty() || directMlbdFeed.banners.isNotEmpty())) {
                 null
             } else {
-                withTimeoutOrNull(remainingMs(100L)) { workerMlbdDeferred.await() }
+                withTimeoutOrNull(remainingMs(180L)) { workerMlbdDeferred.await() }
             }
 
             val mlbdFeed = when {
@@ -318,13 +317,31 @@ class CinePulseApiClient(
                     primary.banners.distinctBy { "${it.source.lowercase()}:${it.id}" }.take(10)
                 }
 
-                val mergedSections = if (mergeBothSites) {
+                val mergedTrending = if (mergeBothSites) {
+                    val fetchedTrending = withTimeoutOrNull(remainingMs(450L)) { trendingDeferred.await() }.orEmpty()
+                    val combinedRaw = (fetchedTrending + primary.trendingItems + directFeed?.trendingItems.orEmpty() +
+                        mlbdFeed?.trendingItems.orEmpty())
+                        .ifEmpty { runCatching { getRanking(ContentSource.MOVIEBOX, safeMode, language.code) }.getOrDefault(emptyList()) }
+                    interleaveDualSite(
+                        combinedRaw.filterNot { it.source.equals("movielinkbd", ignoreCase = true) },
+                        combinedRaw.filter { it.source.equals("movielinkbd", ignoreCase = true) }
+                    )
+                } else {
+                    primary.trendingItems.ifEmpty { withTimeoutOrNull(remainingMs(450L)) { trendingDeferred.await() }.orEmpty() }
+                }
+
+                val cleanedSections = if (mergeBothSites) {
                     val allRawSections = primary.sections + directFeed?.sections.orEmpty() + mlbdSections
-                    val deduped = allRawSections.distinctBy { sec ->
-                        val src = sec.items.firstOrNull()?.source?.lowercase().orEmpty()
-                        "$src:${sec.title.lowercase()}"
-                    }
-                    // Interleave MovieBox and MovieLinkBD shelves so BOTH sites are immediately visible on Home!
+                    val deduped = allRawSections
+                        .map { sec ->
+                            sec.copy(items = sec.items.distinctBy { it.title.lowercase().trim() })
+                        }
+                        .filter { sec ->
+                            val lowerTitle = sec.title.lowercase()
+                            sec.items.size >= 3 &&
+                                !(mergedTrending.isNotEmpty() && (lowerTitle == "trending" || lowerTitle == "trending now"))
+                        }
+                        .distinctBy { sec -> sec.title.lowercase().trim() }
                     val mbSecs = deduped.filterNot { it.items.firstOrNull()?.source.equals("movielinkbd", ignoreCase = true) }
                     val mlbdSecs = deduped.filter { it.items.firstOrNull()?.source.equals("movielinkbd", ignoreCase = true) }
                     buildList {
@@ -336,19 +353,8 @@ class CinePulseApiClient(
                     }
                 } else {
                     primary.sections
-                }
-
-                // Reuse the same remaining budget so we never stack extra 900+800+700ms delays after primary is ready
-                val mergedTrending = if (mergeBothSites) {
-                    val fetchedTrending = withTimeoutOrNull(remainingMs(180L)) { trendingDeferred.await() }.orEmpty()
-                    val combinedRaw = primary.trendingItems + mlbdFeed?.trendingItems.orEmpty() +
-                        directFeed?.trendingItems.orEmpty() + fetchedTrending
-                    interleaveDualSite(
-                        combinedRaw.filterNot { it.source.equals("movielinkbd", ignoreCase = true) },
-                        combinedRaw.filter { it.source.equals("movielinkbd", ignoreCase = true) }
-                    )
-                } else {
-                    primary.trendingItems.ifEmpty { withTimeoutOrNull(remainingMs(350L)) { trendingDeferred.await() }.orEmpty() }
+                        .map { sec -> sec.copy(items = sec.items.distinctBy { it.title.lowercase().trim() }) }
+                        .filter { it.items.size >= 3 }
                 }
 
                 val mergedUpcoming = if (mergeBothSites) {
@@ -369,7 +375,7 @@ class CinePulseApiClient(
 
                 primary.copy(
                     banners = mergedBanners,
-                    sections = mergedSections,
+                    sections = cleanedSections,
                     sportsMatches = primary.sportsMatches
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.sportsMatches.orEmpty() else emptyList() }
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(remainingMs(120L)) { sportsDeferred.await() }.orEmpty() else emptyList() },
@@ -967,19 +973,58 @@ class CinePulseApiClient(
             interleaveDualSite(combinedMb, mlbdItems)
         }
 
-    suspend fun suggest(query: String, source: ContentSource, safeMode: Boolean, lang: String = "en"): List<String> {
-        if (source == ContentSource.MOVIEBOX || !isApiKeyConfigured) {
-            return runCatching { movieBoxDirect.suggest(query, lang, safeMode) }.getOrDefault(emptyList())
+    suspend fun suggest(query: String, source: ContentSource, safeMode: Boolean, lang: String = "en"): List<String> =
+        supervisorScope {
+            val cleanQuery = query.trim()
+            if (cleanQuery.isBlank()) return@supervisorScope emptyList()
+            val directSuggestDef = async {
+                runCatching { movieBoxDirect.suggest(cleanQuery, lang, safeMode) }.getOrDefault(emptyList())
+            }
+            val workerSuggestDef = async {
+                if (!isApiKeyConfigured || source == ContentSource.MOVIEBOX) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        val (body, _) = getJson("/api/v1/suggest", mapOf("q" to cleanQuery, "source" to source.apiValue))
+                        CinePulseJsonParser.parseSuggestions(body, safeMode)
+                    }.getOrDefault(emptyList())
+                }
+            }
+            val directRes = withTimeoutOrNull(1600L) { directSuggestDef.await() }.orEmpty()
+            val workerRes = withTimeoutOrNull(1400L) { workerSuggestDef.await() }.orEmpty()
+            val merged = (directRes + workerRes).distinctBy { it.lowercase().trim() }
+            if (merged.isNotEmpty()) {
+                merged
+            } else {
+                // Fall back to fast title search if dedicated suggest endpoint returns empty
+                withTimeoutOrNull(1500L) {
+                    runCatching {
+                        movieBoxDirect.search(cleanQuery, 1, lang, safeMode).map { it.title }
+                    }.getOrDefault(emptyList())
+                }.orEmpty().distinctBy { it.lowercase().trim() }
+            }
         }
-        val workerResults = runCatching {
-            val (body, _) = getJson("/api/v1/suggest", mapOf("q" to query, "source" to source.apiValue))
-            CinePulseJsonParser.parseSuggestions(body, safeMode)
-        }.getOrDefault(emptyList())
-        return if (workerResults.isNotEmpty()) {
-            workerResults
-        } else {
-            runCatching { movieBoxDirect.suggest(query, lang, safeMode) }.getOrDefault(emptyList())
+
+    /**
+     * Fast live-as-you-type search recommendation fetch (~300-1400ms total):
+     * never blocks on the 7.5s full multi-server timeout while user is typing.
+     */
+    suspend fun quickSuggestMovies(
+        query: String,
+        safeMode: Boolean,
+        lang: String = "en"
+    ): List<MediaItem> = supervisorScope {
+        val cleanQuery = query.trim()
+        if (cleanQuery.length < 2) return@supervisorScope emptyList()
+        val mbDef = async {
+            runCatching { movieBoxDirect.search(cleanQuery, 1, lang, safeMode) }.getOrDefault(emptyList())
         }
+        val mlbdDef = async {
+            runCatching { movieLinkBdDirect.search(cleanQuery, 1, safeMode) }.getOrDefault(emptyList())
+        }
+        val mbList = withTimeoutOrNull(1800L) { mbDef.await() }.orEmpty()
+        val mlbdList = withTimeoutOrNull(if (mbList.isNotEmpty()) 900L else 1900L) { mlbdDef.await() }.orEmpty()
+        interleaveDualSite(mbList, mlbdList)
     }
 
     suspend fun getHotSearch(safeMode: Boolean, lang: String = "en"): List<String> {
@@ -1436,7 +1481,7 @@ class CinePulseApiClient(
         val rankedStreams = collectedStreams
             .distinctBy { it.url }
             .sortedByDescending { fastStartScore(it) }
-        val dedupedCaptions = collectedCaptions.distinctBy { it.url }
+        val dedupedCaptions = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(collectedCaptions)
 
         val result = rankedStreams to dedupedCaptions
         if (rankedStreams.isNotEmpty()) {
@@ -1449,13 +1494,88 @@ class CinePulseApiClient(
     suspend fun getCaptions(subjectId: String, streamId: String, detailPath: String = "movie"): List<CaptionTrack> {
         val direct = runCatching { movieBoxDirect.getCaptions(subjectId, streamId, detailPath) }
             .getOrDefault(emptyList())
-        if (direct.isNotEmpty()) return direct
+        if (direct.isNotEmpty()) return BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(direct)
         if (!isApiKeyConfigured) return emptyList()
         val (body, _) = getJson(
             "/api/v1/captions",
             mapOf("subjectId" to subjectId, "streamId" to streamId)
         )
-        return CinePulseJsonParser.parseCaptions(body)
+        return BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(CinePulseJsonParser.parseCaptions(body))
+    }
+
+    /**
+     * When a title (for example from MovieLinkBD) exposes streams with zero subtitle tracks,
+     * cross-matches the clean title on MovieBox Direct to pull matching SRT/VTT captions.
+     */
+    suspend fun findCrossSourceCaptionsByTitle(
+        rawTitle: String,
+        isMovie: Boolean,
+        season: Int,
+        episode: Int,
+        lang: String = "en"
+    ): List<CaptionTrack> = withContext(Dispatchers.Default) {
+        val cleanTitle = MovieBoxDirectClient.cleanSearchTitle(rawTitle)
+        if (cleanTitle.length < 2) return@withContext emptyList()
+        val matched = runCatching {
+            withTimeoutOrNull(2500L) {
+                movieBoxDirect.search(cleanTitle, 1, lang, safeMode = true)
+            }.orEmpty()
+        }.getOrDefault(emptyList()).firstOrNull { it.id.all(Char::isDigit) }
+            ?: return@withContext emptyList()
+
+        val se = if (isMovie) 0 else season.coerceAtLeast(1)
+        val ep = if (isMovie) 0 else episode.coerceAtLeast(1)
+        val pair = runCatching {
+            withTimeoutOrNull(2500L) {
+                movieBoxDirect.getStreams(matched.id, matched.detailPath, se, ep, lang)
+            }
+        }.getOrNull() ?: return@withContext emptyList()
+
+        val directCaps = pair.second.ifEmpty {
+            val streamId = pair.first.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
+            if (streamId.isNotBlank()) {
+                runCatching { movieBoxDirect.getCaptions(matched.id, streamId, matched.detailPath) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        }
+        BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(directCaps)
+    }
+
+    /**
+     * Resolves missing subtitles (including cross-source MovieBox caption lookup for MLBD titles)
+     * and generates cached Bengali (বাংলা Auto) WebVTT subtitles if upstream lacks native Bengali.
+     */
+    suspend fun ensureBanglaCaptions(
+        item: MediaItem,
+        season: Int,
+        episode: Int,
+        isMovie: Boolean,
+        existingCaptions: List<CaptionTrack>,
+        firstStreamId: String = ""
+    ): List<CaptionTrack> {
+        var working = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(existingCaptions)
+        if (working.isEmpty() && firstStreamId.isNotBlank() && item.id.isNotBlank()) {
+            working = runCatching {
+                getCaptions(item.id, firstStreamId, item.detailPath)
+            }.getOrDefault(emptyList())
+        }
+        if (working.isEmpty() && item.title.isNotBlank()) {
+            working = runCatching {
+                findCrossSourceCaptionsByTitle(item.title, isMovie, season, episode)
+            }.getOrDefault(emptyList())
+        }
+        if (working.isEmpty()) return emptyList()
+        val dir = cacheDir ?: return working
+        return runCatching {
+            BanglaSubtitleEngine.ensureBanglaSubtitle(
+                cacheDir = dir,
+                captions = working,
+                mediaTitle = item.title,
+                season = season,
+                episode = episode
+            )
+        }.getOrDefault(working)
     }
 
     suspend fun getRelated(subjectId: String, safeMode: Boolean): List<MediaItem> {

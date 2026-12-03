@@ -12,22 +12,28 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Fetches official public YouTube channel Atom RSS feeds for Bangla Natok & Music channels
- * (zero API key required) and builds official YouTube Embed playback metadata.
+ * Fetches all YouTube videos (Bangla Natok, Bangla & Hindi Songs, and arbitrary live YouTube searches)
+ * without requiring an API key:
+ * - Uses public YouTube web search (`ytInitialData` `videoRenderer` items) for full YouTube coverage
+ * - Combines official YouTube channel Atom RSS feeds as fast warm fallback/supplement
+ * - Resolves pasted YouTube URLs via official YouTube oEmbed
  */
 class YouTubeFeedClient {
 
     companion object {
         private const val TAG = "YouTubeFeedClient"
-        private const val CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val FEED_CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val SEARCH_CACHE_TTL_MS = 3 * 60 * 1000L
 
         private data class ChannelSpec(
             val id: String,
@@ -35,7 +41,6 @@ class YouTubeFeedClient {
             val isMusic: Boolean
         )
 
-        // Live-verified official YouTube channels with active Atom RSS feeds
         private val NATOK_CHANNELS = listOf(
             ChannelSpec("UCdDFNL70nlMisJUYHjJF-YA", "Cinema Wala", isMusic = false),
             ChannelSpec("UCsjSRfeVFmJcps2Bki1dRCw", "NTV Natok", isMusic = false)
@@ -71,11 +76,15 @@ class YouTubeFeedClient {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
+
+    private data class CachedSearch(val items: List<MediaItem>, val expiresAtMs: Long)
+
+    private val searchCache = ConcurrentHashMap<String, CachedSearch>()
 
     @Volatile
     private var cachedNatoks: List<MediaItem> = emptyList()
@@ -86,6 +95,10 @@ class YouTubeFeedClient {
     @Volatile
     private var cacheExpiresAtMs: Long = 0L
 
+    /**
+     * Fetches comprehensive Bangla Natok & Music catalogs across ALL YouTube channels/creators
+     * (live YouTube search + verified channel RSS feeds).
+     */
     suspend fun fetchFeeds(forceRefresh: Boolean = false): Pair<List<MediaItem>, List<MediaItem>> =
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
@@ -94,35 +107,90 @@ class YouTubeFeedClient {
             }
 
             coroutineScope {
-                val natokJobs = NATOK_CHANNELS.map { ch ->
-                    async { fetchChannelEntries(ch) }
+                val natokSearchLatestDef = async {
+                    searchYouTubeInternal("bangla new natok 2026 full", isMusicHint = false, badgeOverride = "Natok")
                 }
-                val musicJobs = MUSIC_CHANNELS.map { ch ->
-                    async { fetchChannelEntries(ch) }
+                val natokSearchHitDef = async {
+                    searchYouTubeInternal("popular bangla natok full drama", isMusicHint = false, badgeOverride = "Natok")
                 }
+                val musicBanglaDef = async {
+                    searchYouTubeInternal("bangla new song 2026 official", isMusicHint = true, badgeOverride = "Song")
+                }
+                val musicHindiDef = async {
+                    searchYouTubeInternal("hindi new hit song 2026 official", isMusicHint = true, badgeOverride = "Song")
+                }
+                val rssNatokJobs = NATOK_CHANNELS.map { ch -> async { fetchChannelEntries(ch) } }
+                val rssMusicJobs = MUSIC_CHANNELS.map { ch -> async { fetchChannelEntries(ch) } }
 
-                val rawNatoks = natokJobs.awaitAll()
-                val rawMusic = musicJobs.awaitAll()
+                val natokSearchLatest = natokSearchLatestDef.await()
+                val natokSearchHit = natokSearchHitDef.await()
+                val rssNatoks = interleaveLists(rssNatokJobs.awaitAll())
 
-                val natoks = interleaveLists(rawNatoks).distinctBy { it.id }
-                val music = interleaveLists(rawMusic).distinctBy { it.id }
+                val musicBangla = musicBanglaDef.await()
+                val musicHindi = musicHindiDef.await()
+                val rssMusic = interleaveLists(rssMusicJobs.awaitAll())
+
+                val natoks = interleaveLists(listOf(natokSearchLatest, rssNatoks, natokSearchHit))
+                    .distinctBy { it.id }
+                val music = interleaveLists(listOf(musicBangla, rssMusic, musicHindi))
+                    .distinctBy { it.id }
 
                 if (natoks.isNotEmpty() || music.isNotEmpty()) {
                     cachedNatoks = natoks
                     cachedMusic = music
-                    cacheExpiresAtMs = System.currentTimeMillis() + CACHE_TTL_MS
+                    cacheExpiresAtMs = System.currentTimeMillis() + FEED_CACHE_TTL_MS
                 }
                 natoks to music
             }
         }
 
-    suspend fun searchLoadedFeeds(query: String): List<MediaItem> {
+    /**
+     * Live full-YouTube search for ANY keyword (Bangla Natok, actors, songs, full movies, clips, etc.)
+     * returning playable YouTube MediaItems without requiring any API key.
+     */
+    suspend fun searchYouTube(
+        query: String,
+        maxResults: Int = 18
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+
+        val cacheKey = clean.lowercase()
+        val cached = searchCache[cacheKey]
+        if (cached != null && System.currentTimeMillis() < cached.expiresAtMs) {
+            return@withContext cached.items.take(maxResults)
+        }
+
+        val lower = clean.lowercase()
+        val isMusicQuery = "song" in lower || "music" in lower || "gan" in lower || "gaan" in lower || "audio" in lower
+        val isNatokQuery = "natok" in lower || "drama" in lower || "telefilm" in lower
+
+        val liveResults = searchYouTubeInternal(
+            query = clean,
+            isMusicHint = isMusicQuery,
+            badgeOverride = when {
+                isNatokQuery -> "Natok"
+                isMusicQuery -> "Song"
+                else -> "YouTube"
+            }
+        )
+
+        val finalList = if (liveResults.isNotEmpty()) {
+            liveResults
+        } else {
+            searchLoadedFeedsLocal(clean)
+        }
+
+        if (finalList.isNotEmpty()) {
+            searchCache[cacheKey] = CachedSearch(finalList, System.currentTimeMillis() + SEARCH_CACHE_TTL_MS)
+        }
+        finalList.take(maxResults)
+    }
+
+    private fun searchLoadedFeedsLocal(query: String): List<MediaItem> {
         val clean = query.trim().lowercase()
-        if (clean.length < 2) return emptyList()
-        val (natoks, music) = runCatching { fetchFeeds(forceRefresh = false) }
-            .getOrDefault(cachedNatoks to cachedMusic)
         val tokens = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
-        return (natoks + music)
+        return (cachedNatoks + cachedMusic)
             .filter { item ->
                 val haystack = "${item.title} ${item.country} ${item.languageBadge}".lowercase()
                 haystack.contains(clean) || (tokens.size > 1 && tokens.all { haystack.contains(it) })
@@ -137,7 +205,6 @@ class YouTubeFeedClient {
 
         var title = "YouTube Video ($videoId)"
         var author = "YouTube"
-        var thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
         runCatching {
             val req = Request.Builder()
@@ -149,7 +216,6 @@ class YouTubeFeedClient {
                     val obj = JSONObject(res.body?.string().orEmpty())
                     title = obj.optString("title").ifBlank { title }
                     author = obj.optString("author_name").ifBlank { author }
-                    thumb = obj.optString("thumbnail_url").ifBlank { thumb }
                 }
             }
         }
@@ -157,12 +223,12 @@ class YouTubeFeedClient {
         MediaItem(
             id = "yt_$videoId",
             title = title,
-            posterUrl = thumb,
-            backdropUrl = "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg",
+            posterUrl = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg",
+            backdropUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             mediaType = MediaCategoryType.MOVIE,
             source = "youtube",
             languageBadge = "YouTube",
-            qualityBadge = "HD",
+            qualityBadge = "YT",
             genres = listOf("YouTube"),
             country = author,
             detailPath = "https://www.youtube.com/embed/$videoId"
@@ -186,7 +252,7 @@ class YouTubeFeedClient {
             item = normalizedItem,
             synopsis = synopsisText,
             streams = streams,
-            resourceTitle = "${item.title} (${item.country.ifBlank { "YouTube" }})"
+            resourceTitle = if (item.country.isNotBlank()) "${item.title} • ${item.country}" else item.title
         )
     }
 
@@ -207,6 +273,171 @@ class YouTubeFeedClient {
                 )
             )
         )
+    }
+
+    private fun searchYouTubeInternal(
+        query: String,
+        isMusicHint: Boolean,
+        badgeOverride: String
+    ): List<MediaItem> {
+        val encoded = runCatching { URLEncoder.encode(query, "UTF-8") }.getOrNull() ?: return emptyList()
+        val url = "https://www.youtube.com/results?search_query=$encoded&sp=EgIQAQ%3D%3D"
+        val html = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9,bn;q=0.8")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) "" else res.body?.string().orEmpty()
+            }
+        }.getOrNull().orEmpty()
+
+        if (html.isBlank()) return emptyList()
+        val initialJson = extractYtInitialDataJson(html) ?: return emptyList()
+        return runCatching {
+            parseYtInitialDataVideos(initialJson, isMusicHint, badgeOverride)
+        }.onFailure {
+            Log.w(TAG, "Failed parsing ytInitialData for '$query': ${it.message}")
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Linear balanced-brace JSON extraction from YouTube search HTML (~2ms, zero regex backtracking risk).
+     */
+    private fun extractYtInitialDataJson(html: String): String? {
+        val markers = listOf("var ytInitialData = ", "window[\"ytInitialData\"] = ", "ytInitialData\"] = ")
+        var braceStart = -1
+        for (marker in markers) {
+            val idx = html.indexOf(marker)
+            if (idx >= 0) {
+                val openIdx = html.indexOf('{', idx + marker.length)
+                if (openIdx >= 0) {
+                    braceStart = openIdx
+                    break
+                }
+            }
+        }
+        if (braceStart < 0) return null
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        val len = html.length
+        for (i in braceStart until len) {
+            val ch = html[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            return html.substring(braceStart, i + 1)
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun parseYtInitialDataVideos(
+        jsonStr: String,
+        isMusicHint: Boolean,
+        badgeOverride: String
+    ): List<MediaItem> {
+        val root = JSONObject(jsonStr)
+        val out = mutableListOf<MediaItem>()
+        val seenIds = mutableSetOf<String>()
+
+        fun extractRunsText(obj: JSONObject?): String {
+            if (obj == null) return ""
+            val simple = obj.optString("simpleText").trim()
+            if (simple.isNotBlank()) return simple
+            val runs = obj.optJSONArray("runs") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until runs.length()) {
+                sb.append(runs.optJSONObject(i)?.optString("text").orEmpty())
+            }
+            return sb.toString().trim()
+        }
+
+        fun walk(node: Any?, depth: Int) {
+            if (node == null || depth > 14) return
+            when (node) {
+                is JSONObject -> {
+                    val vr = node.optJSONObject("videoRenderer")
+                    if (vr != null) {
+                        val videoId = vr.optString("videoId").trim()
+                        val title = extractRunsText(vr.optJSONObject("title"))
+                        if (videoId.length == 11 && title.isNotBlank() && seenIds.add(videoId)) {
+                            val channel = extractRunsText(vr.optJSONObject("ownerText"))
+                                .ifBlank { extractRunsText(vr.optJSONObject("longBylineText")) }
+                                .ifBlank { "YouTube" }
+                            val durationText = extractRunsText(vr.optJSONObject("lengthText"))
+                            val publishedText = extractRunsText(vr.optJSONObject("publishedTimeText"))
+                            val lowerTitle = title.lowercase()
+                            val isNatok = !isMusicHint && ("natok" in lowerTitle || "drama" in lowerTitle || "নাটক" in title)
+                            val inferredBadge = when {
+                                isNatok -> "Natok"
+                                isMusicHint || "song" in lowerTitle || "music" in lowerTitle -> "Song"
+                                durationText.isNotBlank() -> durationText
+                                else -> badgeOverride
+                            }
+                            out.add(
+                                MediaItem(
+                                    id = "yt_$videoId",
+                                    title = title,
+                                    posterUrl = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg",
+                                    backdropUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                                    mediaType = if (isMusicHint && !isNatok) MediaCategoryType.MOVIE else MediaCategoryType.DRAMA,
+                                    source = "youtube",
+                                    year = Regex("(20\\d{2})").find(title)?.groupValues?.getOrNull(1).orEmpty(),
+                                    languageBadge = inferredBadge,
+                                    qualityBadge = durationText.ifBlank { "YT" },
+                                    genres = listOf(if (isMusicHint) "Music" else "Bangla Natok", channel),
+                                    country = channel,
+                                    releaseDate = publishedText,
+                                    detailPath = "https://www.youtube.com/embed/$videoId",
+                                    description = buildString {
+                                        append(channel)
+                                        if (durationText.isNotBlank()) append(" • $durationText")
+                                        if (publishedText.isNotBlank()) append(" • $publishedText")
+                                    }
+                                )
+                            )
+                        }
+                        return
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k == "promotedVideoRenderer" || k == "channelRenderer" || k == "shelfRenderer") continue
+                        val child = node.opt(k)
+                        if (child is JSONObject || child is JSONArray) {
+                            walk(child, depth + 1)
+                        }
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        walk(node.opt(i), depth + 1)
+                    }
+                }
+            }
+        }
+
+        walk(root, 0)
+        return out
     }
 
     private fun fetchChannelEntries(channel: ChannelSpec): List<MediaItem> {

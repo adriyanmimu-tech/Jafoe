@@ -375,7 +375,7 @@ class CinePulseApiClient(
                         .ifEmpty { withTimeoutOrNull(remainingMs(200L)) { upcomingDeferred.await() }.orEmpty() }
                 }
 
-                val ytFeeds = withTimeoutOrNull(remainingMs(500L)) { youtubeDeferred.await() }
+                val ytFeeds = withTimeoutOrNull(remainingMs(1100L)) { youtubeDeferred.await() }
                 val ytNatokSection = ytFeeds?.first?.takeIf { it.isNotEmpty() }?.let { natoks ->
                     com.example.data.model.HomeSection(
                         id = "yt_bangla_natok",
@@ -987,15 +987,19 @@ class CinePulseApiClient(
                 }.getOrNull()
             }
 
+            val ytDeferred = async {
+                if (page <= 1) {
+                    runCatching { youTubeFeed.searchYouTube(cleanQuery, maxResults = 18) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+
             val directList = withTimeoutOrNull(5500L) { directDeferred.await() }.orEmpty()
             val directMlbdList = withTimeoutOrNull(7500L) { directMlbdDeferred.await() }.orEmpty()
             val workerAllList = withTimeoutOrNull(6500L) { workerAllDeferred.await() }.orEmpty()
             val workerMlbdOnly = withTimeoutOrNull(6500L) { workerMlbdDeferred.await() }.orEmpty()
-            val ytMatched = if (page <= 1) {
-                runCatching { youTubeFeed.searchLoadedFeeds(cleanQuery) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
+            val ytMatched = withTimeoutOrNull(4500L) { ytDeferred.await() }.orEmpty()
 
             if (directList.isEmpty() && directMlbdList.isEmpty() && workerAllList.isEmpty() && workerMlbdOnly.isEmpty() && ytMatched.isEmpty()) {
                 return@supervisorScope emptyList()
@@ -1064,9 +1068,12 @@ class CinePulseApiClient(
         val mlbdDef = async {
             runCatching { movieLinkBdDirect.search(cleanQuery, 1, safeMode) }.getOrDefault(emptyList())
         }
-        val ytMatched = runCatching { youTubeFeed.searchLoadedFeeds(cleanQuery) }.getOrDefault(emptyList())
+        val ytDef = async {
+            runCatching { youTubeFeed.searchYouTube(cleanQuery, maxResults = 6) }.getOrDefault(emptyList())
+        }
         val mbList = withTimeoutOrNull(1800L) { mbDef.await() }.orEmpty()
         val mlbdList = withTimeoutOrNull(if (mbList.isNotEmpty()) 900L else 1900L) { mlbdDef.await() }.orEmpty()
+        val ytMatched = withTimeoutOrNull(1800L) { ytDef.await() }.orEmpty()
         (interleaveDualSite(mbList, mlbdList) + ytMatched)
             .distinctBy { "${it.source.lowercase()}:${it.id}" }
     }

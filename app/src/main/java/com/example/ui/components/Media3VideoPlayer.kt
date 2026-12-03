@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -227,7 +228,8 @@ private enum class TransportEngine {
     NATIVE_HTTP_URL_CONN,
     OKHTTP_EDGE_POP_H1,
     OKHTTP_H2,
-    CHROMIUM_WEBVIEW
+    CHROMIUM_WEBVIEW,
+    YOUTUBE_EMBED
 }
 
 private data class PlaybackProfile(
@@ -247,6 +249,20 @@ private fun isBlockedCdnReferer(ref: String?): Boolean {
 
 private fun buildPlaybackProfiles(stream: StreamOption): List<PlaybackProfile> {
     val trimmedUrl = stream.url.trim()
+    if (stream.format.equals("YOUTUBE", ignoreCase = true) ||
+        trimmedUrl.contains("youtube.com/embed/", ignoreCase = true) ||
+        trimmedUrl.contains("youtube-nocookie.com/embed/", ignoreCase = true)
+    ) {
+        return listOf(
+            PlaybackProfile(
+                name = "YouTube Official",
+                url = trimmedUrl,
+                referer = "https://www.youtube.com/",
+                userAgent = MovieBoxDirectClient.CHROME_USER_AGENT,
+                engine = TransportEngine.YOUTUBE_EMBED
+            )
+        )
+    }
     if (trimmedUrl.startsWith("file://", ignoreCase = true) || trimmedUrl.startsWith("/")) {
         val fileUri = if (trimmedUrl.startsWith("/")) Uri.fromFile(File(trimmedUrl)).toString() else trimmedUrl
         return listOf(
@@ -507,11 +523,12 @@ fun CinePulseVideoPlayer(
     val speeds = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     val activeProfile = profiles[profileIndex.coerceIn(0, profiles.lastIndex)]
     val isWebViewMode = activeProfile.engine == TransportEngine.CHROMIUM_WEBVIEW
+    val isYouTubeMode = activeProfile.engine == TransportEngine.YOUTUBE_EMBED
     val effectiveCaption = if (captionBypassed) null else caption
     val latestEffectiveCaption by rememberUpdatedState(effectiveCaption)
 
-    val exoPlayer = remember(stream.url, profileIndex, retryNonce, isWebViewMode) {
-        if (isWebViewMode) {
+    val exoPlayer = remember(stream.url, profileIndex, retryNonce, isWebViewMode, isYouTubeMode) {
+        if (isWebViewMode || isYouTubeMode) {
             null
         } else {
             val isHakunaUrl = activeProfile.url.contains(".hakunaymatata.com", ignoreCase = true) ||
@@ -759,7 +776,17 @@ fun CinePulseVideoPlayer(
         modifier = modifier
             .background(Color.Black)
     ) {
-        if (isWebViewMode) {
+        if (isYouTubeMode) {
+            YouTubeEmbedPlayerView(
+                embedUrl = activeProfile.url,
+                onReady = {
+                    isPlaying = true
+                    isBuffering = false
+                    playbackError = null
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (isWebViewMode) {
             ChromiumFallbackVideoView(
                 streamUrl = activeProfile.url,
                 referer = activeProfile.referer ?: MovieBoxDirectClient.DEFAULT_REFERER,
@@ -937,7 +964,7 @@ fun CinePulseVideoPlayer(
         }
 
         // Smart Cinema Controls Overlay (hidden automatically in Picture-in-Picture mode)
-        if (!isWebViewMode && playbackError == null && exoPlayer != null && !isInPipMode) {
+        if (!isWebViewMode && !isYouTubeMode && playbackError == null && exoPlayer != null && !isInPipMode) {
             CinedorPlayerControlsOverlay(
                 title = title,
                 isPlaying = isPlaying,
@@ -1006,6 +1033,39 @@ fun CinePulseVideoPlayer(
                 onEnterPip = onEnterPip,
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (isYouTubeMode && !isInPipMode) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.50f))
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = if (isFullscreen) "Exit fullscreen" else "Back",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onToggleFullscreen,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    imageVector = if (isFullscreen) CinedorIcons.FullscreenExit else CinedorIcons.Fullscreen,
+                    contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         } else if (isWebViewMode && playbackError == null && !isInPipMode) {
             // Minimal unobtrusive back + speed + fullscreen bar when Chromium HTML5 fallback is active
             IconButton(
@@ -1324,6 +1384,112 @@ private fun ChromiumFallbackVideoView(
             holderRef[0] = null
             wv.stopLoading()
             wv.removeJavascriptInterface("CinedorBridge")
+            wv.loadUrl("about:blank")
+            wv.destroy()
+        },
+        modifier = modifier
+    )
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeEmbedPlayerView(
+    embedUrl: String,
+    onReady: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val holderRef = remember { arrayOfNulls<WebView>(1) }
+    val latestOnReady by rememberUpdatedState(onReady)
+
+    val htmlPage = remember(embedUrl) {
+        val quotedUrl = JSONObject.quote(embedUrl)
+        """
+        <!doctype html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+          <style>
+            html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+            iframe{width:100%;height:100%;border:0;display:block;background:#000;}
+          </style>
+        </head>
+        <body>
+          <iframe id="yt"
+            allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin"></iframe>
+          <script>
+            document.getElementById('yt').src = $quotedUrl;
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val wv = holderRef[0] ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> wv.onPause()
+                Lifecycle.Event.ON_RESUME -> wv.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                keepScreenOn = true
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    userAgentString = MovieBoxDirectClient.CHROME_USER_AGENT
+                }
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        latestOnReady()
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val target = request?.url ?: return false
+                        val urlStr = target.toString()
+                        if (urlStr.contains("youtube.com/embed/") || urlStr.contains("youtube-nocookie.com/embed/")) {
+                            return false
+                        }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, target))
+                        }
+                        return true
+                    }
+                }
+                tag = embedUrl
+                loadDataWithBaseURL("https://www.youtube.com/", htmlPage, "text/html", "utf-8", null)
+                holderRef[0] = this
+            }
+        },
+        update = { wv ->
+            holderRef[0] = wv
+            if (wv.tag != embedUrl) {
+                wv.tag = embedUrl
+                wv.loadDataWithBaseURL("https://www.youtube.com/", htmlPage, "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { wv ->
+            holderRef[0] = null
+            wv.stopLoading()
             wv.loadUrl("about:blank")
             wv.destroy()
         },

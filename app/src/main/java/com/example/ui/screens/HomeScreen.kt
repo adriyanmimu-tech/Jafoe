@@ -114,6 +114,8 @@ private val HomeTopTabs = listOf(
     "Series" to R.string.home_tab_series,
     "Anime" to R.string.home_tab_anime,
     "Dramas" to R.string.home_tab_dramas,
+    "Natok" to R.string.home_tab_natok,
+    "Music" to R.string.home_tab_music,
     "Live Sports" to R.string.home_tab_sports,
     "Upcoming" to R.string.home_tab_upcoming
 )
@@ -423,9 +425,15 @@ fun HomeScreen(
                             }
                         }
 
-                        "Movies", "Series", "Anime", "Dramas" -> {
+                        "Movies", "Series", "Anime", "Dramas", "Natok", "Music" -> {
                             item(key = "filtered_header") {
-                                SectionHeaderRow(title = "Top ${homeState.selectedTab}")
+                                SectionHeaderRow(
+                                    title = when (homeState.selectedTab) {
+                                        "Natok" -> "Bangla Natok & Drama"
+                                        "Music" -> "Bangla & Hindi Songs"
+                                        else -> "Top ${homeState.selectedTab}"
+                                    }
+                                )
                                 Spacer(modifier = Modifier.height(14.dp))
                             }
                             if (homeState.isCategoryLoading) {

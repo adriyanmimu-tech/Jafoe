@@ -55,7 +55,8 @@ class CinePulseApiClient(
     private val defaultApiKey: String = BuildConfig.CINEPULSE_API_KEY,
     private val movieBoxDirect: MovieBoxDirectClient = MovieBoxDirectClient(),
     private val movieLinkBdDirect: MovieLinkBdDirectClient = MovieLinkBdDirectClient(),
-    private val cacheDir: File? = null
+    private val cacheDir: File? = null,
+    private val youTubeFeed: YouTubeFeedClient = YouTubeFeedClient()
 ) {
     companion object {
         private const val TAG = "CinedorHybrid"
@@ -265,6 +266,7 @@ class CinePulseApiClient(
             val sportsDeferred = async { runCatching { getSportsMatches() }.getOrDefault(emptyList()) }
             val upcomingDeferred = async { runCatching { getUpcoming(source, safeMode, language.code) }.getOrDefault(emptyList()) }
             val trendingDeferred = async { runCatching { getTrending(source, safeMode, language.code) }.getOrDefault(emptyList()) }
+            val youtubeDeferred = async { runCatching { youTubeFeed.fetchFeeds(forceRefresh) }.getOrNull() }
 
             // Wait for fast MovieBox Direct first, then apply ONE shared deadline so both sites merge cleanly
             val directFeed = withTimeoutOrNull(2800L) { directDeferred.await() }
@@ -373,9 +375,34 @@ class CinePulseApiClient(
                         .ifEmpty { withTimeoutOrNull(remainingMs(200L)) { upcomingDeferred.await() }.orEmpty() }
                 }
 
+                val ytFeeds = withTimeoutOrNull(remainingMs(500L)) { youtubeDeferred.await() }
+                val ytNatokSection = ytFeeds?.first?.takeIf { it.isNotEmpty() }?.let { natoks ->
+                    com.example.data.model.HomeSection(
+                        id = "yt_bangla_natok",
+                        title = "Bangla Natok & Drama",
+                        items = natoks,
+                        categoryPath = ""
+                    )
+                }
+                val ytMusicSection = ytFeeds?.second?.takeIf { it.isNotEmpty() }?.let { songs ->
+                    com.example.data.model.HomeSection(
+                        id = "yt_music_songs",
+                        title = "Bangla & Hindi Songs",
+                        items = songs,
+                        categoryPath = ""
+                    )
+                }
+                val finalSections = buildList {
+                    val base = cleanedSections
+                    if (base.isNotEmpty()) add(base.first())
+                    if (ytNatokSection != null) add(ytNatokSection)
+                    if (ytMusicSection != null) add(ytMusicSection)
+                    if (base.size > 1) addAll(base.drop(1))
+                }
+
                 primary.copy(
                     banners = mergedBanners,
-                    sections = cleanedSections,
+                    sections = finalSections,
                     sportsMatches = primary.sportsMatches
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) directFeed?.sportsMatches.orEmpty() else emptyList() }
                         .ifEmpty { if (source != ContentSource.MOVIELINKBD) withTimeoutOrNull(remainingMs(120L)) { sportsDeferred.await() }.orEmpty() else emptyList() },
@@ -835,6 +862,12 @@ class CinePulseApiClient(
         safeMode: Boolean,
         lang: String = "en"
     ): List<MediaItem> = supervisorScope {
+        if (category.equals("natok", ignoreCase = true) || category.equals("youtube_natok", ignoreCase = true)) {
+            return@supervisorScope if (page <= 1) youTubeFeed.fetchFeeds().first else emptyList()
+        }
+        if (category.equals("music", ignoreCase = true) || category.equals("youtube_music", ignoreCase = true)) {
+            return@supervisorScope if (page <= 1) youTubeFeed.fetchFeeds().second else emptyList()
+        }
         if (source == ContentSource.MOVIEBOX) {
             return@supervisorScope movieBoxDirect.filter(category, genre, year, page, lang, safeMode)
         }
@@ -958,8 +991,13 @@ class CinePulseApiClient(
             val directMlbdList = withTimeoutOrNull(7500L) { directMlbdDeferred.await() }.orEmpty()
             val workerAllList = withTimeoutOrNull(6500L) { workerAllDeferred.await() }.orEmpty()
             val workerMlbdOnly = withTimeoutOrNull(6500L) { workerMlbdDeferred.await() }.orEmpty()
+            val ytMatched = if (page <= 1) {
+                runCatching { youTubeFeed.searchLoadedFeeds(cleanQuery) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
 
-            if (directList.isEmpty() && directMlbdList.isEmpty() && workerAllList.isEmpty() && workerMlbdOnly.isEmpty()) {
+            if (directList.isEmpty() && directMlbdList.isEmpty() && workerAllList.isEmpty() && workerMlbdOnly.isEmpty() && ytMatched.isEmpty()) {
                 return@supervisorScope emptyList()
             }
 
@@ -970,7 +1008,8 @@ class CinePulseApiClient(
             val workerMbItems = workerAllList.filterNot { it.source.equals("movielinkbd", ignoreCase = true) }
             val combinedMb = (directList + workerMbItems).distinctBy { it.id.ifBlank { it.title.lowercase() } }
 
-            interleaveDualSite(combinedMb, mlbdItems)
+            (interleaveDualSite(combinedMb, mlbdItems) + ytMatched)
+                .distinctBy { "${it.source.lowercase()}:${it.id.ifBlank { it.title.lowercase() }}" }
         }
 
     suspend fun suggest(query: String, source: ContentSource, safeMode: Boolean, lang: String = "en"): List<String> =
@@ -1009,6 +1048,9 @@ class CinePulseApiClient(
      * Fast live-as-you-type search recommendation fetch (~300-1400ms total):
      * never blocks on the 7.5s full multi-server timeout while user is typing.
      */
+    suspend fun resolveDirectYouTubeItem(rawUrl: String): MediaItem? =
+        youTubeFeed.resolveDirectYouTubeUrl(rawUrl)
+
     suspend fun quickSuggestMovies(
         query: String,
         safeMode: Boolean,
@@ -1022,9 +1064,11 @@ class CinePulseApiClient(
         val mlbdDef = async {
             runCatching { movieLinkBdDirect.search(cleanQuery, 1, safeMode) }.getOrDefault(emptyList())
         }
+        val ytMatched = runCatching { youTubeFeed.searchLoadedFeeds(cleanQuery) }.getOrDefault(emptyList())
         val mbList = withTimeoutOrNull(1800L) { mbDef.await() }.orEmpty()
         val mlbdList = withTimeoutOrNull(if (mbList.isNotEmpty()) 900L else 1900L) { mlbdDef.await() }.orEmpty()
-        interleaveDualSite(mbList, mlbdList)
+        (interleaveDualSite(mbList, mlbdList) + ytMatched)
+            .distinctBy { "${it.source.lowercase()}:${it.id}" }
     }
 
     suspend fun getHotSearch(safeMode: Boolean, lang: String = "en"): List<String> {
@@ -1042,6 +1086,9 @@ class CinePulseApiClient(
 
     suspend fun getDetails(item: MediaItem, safeMode: Boolean, lang: String = "en"): MediaDetail =
         withContext(Dispatchers.Default) {
+        if (item.source.equals("youtube", ignoreCase = true) || item.id.startsWith("yt_")) {
+            return@withContext youTubeFeed.buildDetail(item)
+        }
         supervisorScope {
         val cacheKey = "${item.source}:${item.id}:${item.title}:$lang"
         detailCache.getFresh(cacheKey)?.let { return@supervisorScope it }
@@ -1197,6 +1244,9 @@ class CinePulseApiClient(
         lang: String = "en",
         forceRefresh: Boolean = false
     ): Pair<List<StreamOption>, List<CaptionTrack>> = withContext(Dispatchers.Default) {
+        if (item.source.equals("youtube", ignoreCase = true) || item.id.startsWith("yt_")) {
+            return@withContext youTubeFeed.buildStreams(item) to emptyList()
+        }
         supervisorScope {
         val effectiveSe = if (isMovie) 0 else season.coerceAtLeast(1)
         val effectiveEp = if (isMovie) 0 else episode.coerceAtLeast(1)
@@ -1579,6 +1629,11 @@ class CinePulseApiClient(
     }
 
     suspend fun getRelated(subjectId: String, safeMode: Boolean): List<MediaItem> {
+        if (subjectId.startsWith("yt_")) {
+            val (natoks, music) = runCatching { youTubeFeed.fetchFeeds() }.getOrDefault(emptyList<MediaItem>() to emptyList())
+            val isMusic = music.any { it.id == subjectId }
+            return (if (isMusic) music else natoks).filterNot { it.id == subjectId }.take(12)
+        }
         if (subjectId.all(Char::isDigit)) {
             val direct = runCatching { movieBoxDirect.getRelated(subjectId, safeMode) }.getOrDefault(emptyList())
             if (direct.isNotEmpty()) return direct
@@ -1595,6 +1650,9 @@ class CinePulseApiClient(
         subjectId: String,
         detailPath: String = "movie"
     ): Pair<List<CommentItem>, Int> = supervisorScope {
+        if (subjectId.startsWith("yt_")) {
+            return@supervisorScope emptyList<CommentItem>() to 0
+        }
         val directDeferred = async {
             if (subjectId.all(Char::isDigit)) {
                 runCatching { movieBoxDirect.getCommentsWithTotal(subjectId, detailPath) }

@@ -15,6 +15,8 @@
     <string name="home_tab_series">সিরিজ</string>
     <string name="home_tab_anime">অ্যানিমে</string>
     <string name="home_tab_dramas">ড্রামা</string>
+    <string name="home_tab_natok">নাটক</string>
+    <string name="home_tab_music">গান</string>
     <string name="home_tab_sports">লাইভ স্পোর্টস</string>
     <string name="home_tab_upcoming">আসছে</string>
     <string name="search_placeholder">মুভি, সিরিজ, অ্যানিমে, ড্রামা খুঁজুন…</string>

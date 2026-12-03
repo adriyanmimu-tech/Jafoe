@@ -361,6 +361,8 @@ fun DetailPlayerScreen(
         val detail: MediaDetail? = (state.detailState as? UiState.Success)?.data
         val displayItem = detail?.item ?: item
         val isSportsLiveItem = displayItem.source.equals("sports", ignoreCase = true)
+        val isYouTubeItem = displayItem.source.equals("youtube", ignoreCase = true) ||
+            displayItem.id.startsWith("yt_")
 
         Box(
             modifier = Modifier
@@ -379,6 +381,7 @@ fun DetailPlayerScreen(
                         onToggleInfo = { infoExpanded = !infoExpanded },
                         isInWatchlist = isInWatchlist,
                         isSportsLiveItem = isSportsLiveItem,
+                        isYouTubeItem = isYouTubeItem,
                         isPlayingOfflineNow = isPlayingOfflineNow,
                         currentDownloadRecord = currentDownloadRecord,
                         captions = state.captions,
@@ -386,9 +389,15 @@ fun DetailPlayerScreen(
                         onToggleWatchlist = { onToggleWatchlist(displayItem) },
                         onShare = {
                             runCatching {
+                                val shareText = if (isYouTubeItem) {
+                                    val vidId = com.example.data.remote.YouTubeFeedClient.extractRawVideoIdFromMedia(displayItem)
+                                    "Watch ${displayItem.title} on $appName!\nhttps://www.youtube.com/watch?v=$vidId"
+                                } else {
+                                    "Watch ${displayItem.title} on $appName!"
+                                }
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "Watch ${displayItem.title} on $appName!")
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Share via"))
                             }.onFailure {

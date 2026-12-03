@@ -33,6 +33,7 @@ import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.CinePulseApiException
 import com.example.data.remote.MovieBoxDirectClient
 import com.example.data.remote.RemoteConfigRepository
+import com.example.data.remote.YouTubeFeedClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -523,6 +524,8 @@ class CinePulseViewModel(
                 "Series" -> "tv"
                 "Anime" -> "anime"
                 "Dramas" -> "drama"
+                "Natok" -> "natok"
+                "Music" -> "music"
                 else -> "movies"
             }
             val items = runCatching {
@@ -812,6 +815,17 @@ class CinePulseViewModel(
         val q = (explicitQuery ?: _exploreState.value.query).trim()
         if (q.isBlank()) {
             resetExploreToHub()
+            return
+        }
+        if (q.startsWith("http", ignoreCase = true) && YouTubeFeedClient.extractVideoId(q) != null) {
+            viewModelScope.launch {
+                val ytItem = runCatching { apiClient.resolveDirectYouTubeItem(q) }.getOrNull()
+                if (ytItem != null) {
+                    openMediaDetail(ytItem)
+                } else {
+                    emitToast("Unable to load YouTube video")
+                }
+            }
             return
         }
         if (q.startsWith("http", ignoreCase = true) && q.contains("movielinkbd", ignoreCase = true)) {

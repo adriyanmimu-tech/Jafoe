@@ -101,6 +101,7 @@ internal fun DetailHeaderMetaSection(
     onToggleInfo: () -> Unit,
     isInWatchlist: Boolean,
     isSportsLiveItem: Boolean,
+    isYouTubeItem: Boolean = false,
     isPlayingOfflineNow: Boolean,
     currentDownloadRecord: DownloadedMediaItem?,
     captions: List<CaptionTrack>,
@@ -311,7 +312,7 @@ internal fun DetailHeaderMetaSection(
                     testTag = "detail_share_button"
                 )
             }
-            if (!isSportsLiveItem) {
+            if (!isSportsLiveItem && !isYouTubeItem) {
                 item {
                     val dlLabel = when {
                         isDownloadDone -> "Downloaded"
@@ -336,7 +337,7 @@ internal fun DetailHeaderMetaSection(
                     )
                 }
             }
-            if (!isPlayingOfflineNow) {
+            if (!isPlayingOfflineNow && !isYouTubeItem) {
                 item {
                     DetailActionPill(
                         icon = Icons.Rounded.Refresh,

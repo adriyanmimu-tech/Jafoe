@@ -15,6 +15,8 @@
     <string name="home_tab_series">Series</string>
     <string name="home_tab_anime">Anime</string>
     <string name="home_tab_dramas">Dramas</string>
+    <string name="home_tab_natok">Natok</string>
+    <string name="home_tab_music">Music</string>
     <string name="home_tab_sports">Sports</string>
     <string name="home_tab_upcoming">Upcoming</string>
     <string name="search_placeholder">Search movies, series, anime, drama…</string>

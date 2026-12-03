@@ -110,15 +110,18 @@ class UserPreferencesRepository(context: Context) {
     }
 
     suspend fun addRecentSearch(query: String) {
-        val cleaned = query.trim()
-        if (cleaned.isBlank()) return
+        val cleaned = query
+            .replace(Regex("^[#*\\s\\d.]+"), "")
+            .replace("*", "")
+            .trim()
+        if (cleaned.isBlank() || cleaned.length > 60) return
         dataStore.edit { prefs ->
             val current = prefs[Keys.RECENT_SEARCHES]
                 .orEmpty()
                 .split("\u001F")
                 .map { it.trim() }
                 .filter { it.isNotBlank() && !it.equals(cleaned, ignoreCase = true) }
-            val updated = (listOf(cleaned) + current).take(12)
+            val updated = (listOf(cleaned) + current).take(10)
             prefs[Keys.RECENT_SEARCHES] = updated.joinToString("\u001F")
         }
     }

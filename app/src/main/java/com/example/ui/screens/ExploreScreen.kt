@@ -43,8 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -217,7 +215,6 @@ fun ExploreScreen(
         }
     }
 
-    var expandRecent by remember { mutableStateOf(false) }
     var selectedChartIndex by remember { mutableIntStateOf(0) }
     var programmaticChartScroll by remember { mutableStateOf(false) }
     val chartRowState = rememberLazyListState()
@@ -260,12 +257,13 @@ fun ExploreScreen(
             .statusBarsPadding()
             .testTag("explore_screen")
     ) {
-        // 1. Sleek Top Search + Voice + Filter Bar
+        // 1. Wide, Clean Obsidian Top Search Bar (maximum width for typed titles)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(
                 onClick = {
@@ -277,14 +275,14 @@ fun ExploreScreen(
                     }
                 },
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(40.dp)
                     .testTag("search_back_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = "Back",
                     tint = TextPrimary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
@@ -294,15 +292,19 @@ fun ExploreScreen(
                     .height(46.dp)
                     .clip(CircleShape)
                     .background(ObsidianCard)
-                    .border(0.9.dp, GlassHairline, CircleShape)
-                    .padding(start = 14.dp, end = 5.dp),
+                    .border(
+                        width = 0.9.dp,
+                        color = if (state.query.isNotEmpty()) CinemaCoral.copy(alpha = 0.55f) else GlassHairline,
+                        shape = CircleShape
+                    )
+                    .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = CinemaPeach,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -314,7 +316,7 @@ fun ExploreScreen(
                     if (state.query.isEmpty()) {
                         Text(
                             text = activeHint,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
                             color = TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -327,7 +329,7 @@ fun ExploreScreen(
                         textStyle = TextStyle(
                             color = TextPrimary,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Normal
+                            fontWeight = FontWeight.Medium
                         ),
                         cursorBrush = SolidColor(CinemaPeach),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -348,10 +350,35 @@ fun ExploreScreen(
                     )
                 }
 
-                if (state.query.isNotEmpty()) {
+                if (state.query.isEmpty()) {
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a movie or series name")
+                            }
+                            runCatching { voiceSearchLauncher.launch(intent) }.onFailure {
+                                Toast.makeText(context, "Voice search not available on this device", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("search_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = CinedorIcons.Mic,
+                            contentDescription = "Voice search",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
                     IconButton(
                         onClick = { onQueryChanged("") },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -360,75 +387,37 @@ fun ExploreScreen(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Brush.horizontalGradient(CinemaGradientColors))
-                        .clickable {
-                            if (state.query.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(CinemaGradientColors))
+                            .clickable {
                                 focusManager.clearFocus()
                                 onExecuteSearch(state.query)
-                            } else {
-                                searchFocusRequester.requestFocus()
                             }
-                        }
-                        .padding(horizontal = 13.dp, vertical = 7.dp)
-                        .testTag("explore_search_action"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_action),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp
-                        ),
-                        color = ObsidianBackground
-                    )
+                            .testTag("explore_search_action"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.search_action),
+                            tint = ObsidianBackground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            IconButton(
-                onClick = {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                        )
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a movie or series name")
-                    }
-                    runCatching { voiceSearchLauncher.launch(intent) }.onFailure {
-                        Toast.makeText(context, "Voice search not available on this device", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(ObsidianCard)
-                    .border(0.8.dp, GlassSoftRim, CircleShape)
-                    .testTag("search_voice_button")
-            ) {
-                Icon(
-                    imageVector = CinedorIcons.Mic,
-                    contentDescription = "Voice search",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
 
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(if (activeFilterCount > 0) CinemaTintedSurface else ObsidianCard)
                     .border(
-                        0.8.dp,
-                        if (activeFilterCount > 0) CinemaCoral.copy(alpha = 0.6f) else GlassSoftRim,
+                        0.85.dp,
+                        if (activeFilterCount > 0) CinemaCoral.copy(alpha = 0.65f) else GlassSoftRim,
                         CircleShape
                     )
                     .clickable { showFilterSheet = true }
@@ -624,23 +613,30 @@ fun ExploreScreen(
             }
 
             if (!isShowingResults) {
-                if (recentSearches.isNotEmpty()) {
+                val cleanRecents = recentSearches
+                    .map { cleanSearchDisplayLabel(it) }
+                    .filter { it.isNotBlank() && !it.startsWith("#") }
+                    .distinctBy { it.lowercase() }
+
+                if (cleanRecents.isNotEmpty()) {
                     item(key = "recent_searches_section") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(top = 6.dp, bottom = 4.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = stringResource(R.string.explore_recent_searches),
-                                    style = MaterialTheme.typography.titleMedium.copy(
+                                    style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
+                                        fontSize = 14.5.sp
                                     ),
                                     color = TextPrimary
                                 )
@@ -648,7 +644,7 @@ fun ExploreScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(onClick = onClearRecentSearches)
-                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
                                         .testTag("clear_recent_searches_button"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -657,7 +653,7 @@ fun ExploreScreen(
                                         imageVector = CinedorIcons.DeleteOutline,
                                         contentDescription = "Clear recent searches",
                                         tint = TextSecondary,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                     Text(
                                         text = "Clear",
@@ -667,19 +663,13 @@ fun ExploreScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            val visibleRecents = if (expandRecent || recentSearches.size <= 6) {
-                                recentSearches
-                            } else {
-                                recentSearches.take(6)
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                visibleRecents.forEach { term ->
+                                items(cleanRecents.take(10), key = { "rec_${it.lowercase()}" }) { term ->
                                     SearchTagChip(
                                         text = term,
                                         onClick = {
@@ -688,29 +678,34 @@ fun ExploreScreen(
                                         }
                                     )
                                 }
-                                if (recentSearches.size > 6) {
-                                    Box(
-                                        modifier = Modifier
-                                            .height(34.dp)
-                                            .clip(CircleShape)
-                                            .background(ObsidianCard)
-                                            .border(0.75.dp, GlassSoftRim, CircleShape)
-                                            .clickable { expandRecent = !expandRecent }
-                                            .padding(horizontal = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (expandRecent) {
-                                                Icons.Rounded.KeyboardArrowUp
-                                            } else {
-                                                Icons.Rounded.KeyboardArrowDown
-                                            },
-                                            contentDescription = if (expandRecent) "Collapse recent" else "Expand recent",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
+                            }
+                        }
+                    }
+                }
+
+                // Instant visual Recommended Movies / Series right inside the search hub (visible above keyboard)
+                val instantRecommendations = (state.rankedCharts["movies"].orEmpty() +
+                    state.rankedCharts["tv"].orEmpty())
+                    .distinctBy { it.title.lowercase().trim() }
+                    .take(12)
+                if (instantRecommendations.isNotEmpty()) {
+                    item(key = "hub_recommended_posters") {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SectionHeaderRow(title = "Recommended For You")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(instantRecommendations, key = { "hrec_${it.source}_${it.id}" }) { movie ->
+                                PosterCard(
+                                    item = movie,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onOpenMedia(movie)
+                                    },
+                                    cardWidth = 108.dp
+                                )
                             }
                         }
                     }
@@ -721,7 +716,7 @@ fun ExploreScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -731,13 +726,13 @@ fun ExploreScreen(
                                     imageVector = CinedorIcons.LocalFireDepartment,
                                     contentDescription = null,
                                     tint = CinemaCoral,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = stringResource(R.string.explore_hot_searches),
-                                    style = MaterialTheme.typography.titleMedium.copy(
+                                    style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
+                                        fontSize = 15.sp
                                     ),
                                     color = TextPrimary
                                 )
@@ -745,19 +740,62 @@ fun ExploreScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                trendingChips.take(8).forEach { hot ->
-                                    SearchTagChip(
-                                        text = hot,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            onExecuteSearch(hot)
+                            val cleanTrending = trendingChips
+                                .map { cleanSearchDisplayLabel(it) }
+                                .filter { it.isNotBlank() }
+                                .distinctBy { it.lowercase() }
+                                .take(8)
+                            val pairs = cleanTrending.chunked(2)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pairs.forEachIndexed { rowIdx, pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEachIndexed { colIdx, hot ->
+                                            val rank = rowIdx * 2 + colIdx + 1
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = ObsidianCard,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .border(0.75.dp, GlassSoftRim, RoundedCornerShape(12.dp))
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        focusManager.clearFocus()
+                                                        onExecuteSearch(hot)
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "$rank",
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 11.5.sp
+                                                        ),
+                                                        color = if (rank <= 3) CinemaCoral else TextMuted
+                                                    )
+                                                    Text(
+                                                        text = hot,
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            fontWeight = FontWeight.Medium,
+                                                            fontSize = 13.sp
+                                                        ),
+                                                        color = TextPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
-                                    )
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1582,6 +1620,15 @@ private fun RankedChartItemRow(
             }
         }
     }
+}
+
+private fun cleanSearchDisplayLabel(raw: String): String {
+    return raw
+        .replace(Regex("^[#*\\s\\d.]+"), "")
+        .replace("*", "")
+        .replace(Regex("\\[[^\\]]*]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 }
 
 private fun highlightSearchMatch(text: String, query: String) = buildAnnotatedString {

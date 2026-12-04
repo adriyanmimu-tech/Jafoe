@@ -38,8 +38,8 @@ data class BanglaSubtitleResult(
 object BanglaSubtitleEngine {
 
     private const val TAG = "BanglaSubEngine"
-    private const val CACHE_VERSION = "v2"
-    private const val AUTO_ID_PREFIX = "bn_auto_v2_"
+    private const val CACHE_VERSION = "v3"
+    private const val AUTO_ID_PREFIX = "bn_auto_v3_"
 
     private val bengaliScriptRegex = Regex("[\u0980-\u09FF]")
     private val latinOrForeignLetterRegex = Regex("[\\p{L}]")
@@ -47,6 +47,7 @@ object BanglaSubtitleEngine {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(MovieBoxDirectClient.TENGINE_CDN_DNS)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -117,7 +118,7 @@ object BanglaSubtitleEngine {
         val pool = if (letterCues.isNotEmpty()) letterCues else cues
         val bnCount = pool.count { hasBengaliScript(it.text) }
         val ratio = bnCount.toFloat() / pool.size.toFloat()
-        return bnCount >= 3 && ratio >= 0.65f
+        return bnCount >= 3 && ratio >= 0.80f
     }
 
     suspend fun ensureBanglaSubtitle(
@@ -175,18 +176,7 @@ object BanglaSubtitleEngine {
                 val rawClaimed = runCatching { downloadText(claimedBangla.url) }.getOrNull().orEmpty()
                 val claimedCues = if (rawClaimed.isNotBlank()) parseSubtitleCues(rawClaimed) else emptyList()
                 if (isActuallyBengaliSubtitle(claimedCues)) {
-                    // Convert non-VTT native Bangla files (.srt/.ass) to clean UTF-8 WebVTT for crisp Media3 rendering
-                    val isAlreadyVtt = claimedBangla.url.substringBefore('?').endsWith(".vtt", ignoreCase = true) &&
-                        rawClaimed.trimStart('\uFEFF').startsWith("WEBVTT", ignoreCase = true)
-                    if (isAlreadyVtt) {
-                        return@withContext BanglaSubtitleResult(
-                            captions = ordered,
-                            banglaTrack = claimedBangla,
-                            translatedSuccess = true,
-                            translatedCueCount = claimedCues.size,
-                            totalCueCount = claimedCues.size
-                        )
-                    }
+                    // Normalize all native Bangla tracks (.srt/.ass/.vtt) to clean local UTF-8 WebVTT for crisp Media3 rendering
                     val nativeKey = sha256Short("native_${CACHE_VERSION}_${claimedBangla.url}|$mediaTitle|$season|$episode")
                     val nativeVttFile = File(subDir, "$nativeKey.vtt")
                     val written = writeVttAtomic(nativeVttFile, buildWebVtt(claimedCues))
@@ -487,13 +477,21 @@ object BanglaSubtitleEngine {
             val file = File(path)
             return if (file.exists()) file.readText(Charsets.UTF_8) else ""
         }
-        val req = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
             .header("Referer", MovieBoxDirectClient.DEFAULT_REFERER)
-            .build()
-        client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) return ""
+        if (url.startsWith(CinePulseApiClient.BASE_URL, ignoreCase = true)) {
+            val activeKey = CinePulseApiClient.currentActiveApiKey
+            if (activeKey.isNotBlank()) {
+                reqBuilder.header("x-api-key", activeKey)
+            }
+        }
+        client.newCall(reqBuilder.build()).execute().use { res ->
+            if (!res.isSuccessful) {
+                Log.w(TAG, "Subtitle download failed HTTP ${res.code} for $url")
+                return ""
+            }
             return res.body?.string().orEmpty()
         }
     }
@@ -511,7 +509,7 @@ object BanglaSubtitleEngine {
             if (assCues.isNotEmpty()) return assCues
         }
 
-        val blocks = normalized.split(Regex("\n{2,}"))
+        val blocks = normalized.split(Regex("\\n[ \\t]*\\n+"))
         val cues = ArrayList<SubtitleCue>(blocks.size)
         val timeRegex = Regex(
             "^((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[.,]\\d{2,3})\\s*-->\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[.,]\\d{2,3})"
@@ -741,15 +739,48 @@ object BanglaSubtitleEngine {
 
     private suspend fun callGoogleTranslateWithRetry(text: String): String {
         var lastResult = ""
-        for (attempt in 0..2) {
+        for (attempt in 0..3) {
             if (attempt > 0) {
-                delay(350L * attempt)
+                delay(300L * attempt)
             }
-            lastResult = runCatching { callGoogleTranslate(text, usePost = attempt == 0) }
-                .getOrDefault("")
+            lastResult = when (attempt) {
+                0 -> runCatching { callGoogleTranslate(text, usePost = true) }.getOrDefault("")
+                1 -> runCatching { callGoogleTranslate(text, usePost = false) }.getOrDefault("")
+                2 -> runCatching { callGoogleTranslateClient5(text) }.getOrDefault("")
+                else -> runCatching { callGoogleTranslate(text, usePost = true) }.getOrDefault("")
+            }
             if (lastResult.isNotBlank()) return lastResult
         }
         return lastResult
+    }
+
+    private fun callGoogleTranslateClient5(text: String): String {
+        val url = "https://clients5.google.com/translate_a/t"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("client", "dict-chrome-ex")
+            .addQueryParameter("sl", "auto")
+            .addQueryParameter("tl", "bn")
+            .build()
+        val body = FormBody.Builder()
+            .add("q", text)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .post(body)
+            .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+            .build()
+        client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return ""
+            val raw = res.body?.string().orEmpty()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return ""
+            val first = arr.opt(0)
+            return when (first) {
+                is JSONArray -> first.optString(0).trim()
+                is String -> first.trim()
+                else -> ""
+            }
+        }
     }
 
     private fun callGoogleTranslate(text: String, usePost: Boolean = true): String {

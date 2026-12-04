@@ -44,6 +44,12 @@ class ExampleUnitTest {
         assertEquals(1, assCues.size)
         assertEquals("00:00:02.100", assCues[0].startVtt)
         assertEquals("Merhaba\nnasilsin?", assCues[0].text)
+
+        val paddedBlankSrt = "1\n00:00:01,000 --> 00:00:02,000\nFirst line\n   \n2\n00:00:03,000 --> 00:00:04,000\nSecond line"
+        val paddedCues = BanglaSubtitleEngine.parseSubtitleCues(paddedBlankSrt)
+        assertEquals(2, paddedCues.size)
+        assertEquals("First line", paddedCues[0].text)
+        assertEquals("Second line", paddedCues[1].text)
     }
 
     @Test

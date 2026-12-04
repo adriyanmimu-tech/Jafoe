@@ -1378,7 +1378,7 @@ class CinePulseViewModel(
                 } else if (canUseEmbeddedStreams && (!speculativeStarted || !_detailState.value.isStreamLoading)) {
                     val orderedEmbedded = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(detail.captions)
                     val initialAutoCap = if (!userDisabledCaptionForSession) {
-                        BanglaSubtitleEngine.pickPreferredBanglaTrack(orderedEmbedded)
+                        orderedEmbedded.firstOrNull { BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(it) }
                     } else {
                         null
                     }
@@ -1527,7 +1527,7 @@ class CinePulseViewModel(
                 val resolvedStreams = fetchedStreams.ifEmpty { detailFallback }
                 val orderedCaptions = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(captions)
                 val initialAutoCap = if (!userDisabledCaptionForSession) {
-                    BanglaSubtitleEngine.pickPreferredBanglaTrack(orderedCaptions)
+                    orderedCaptions.firstOrNull { BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(it) }
                 } else {
                     null
                 }
@@ -1717,7 +1717,7 @@ class CinePulseViewModel(
                     result.captions + cur.captions
                 )
                 val verifiedBangla = result.banglaTrack
-                    ?: BanglaSubtitleEngine.pickPreferredBanglaTrack(mergedList)
+                    ?: result.captions.firstOrNull { BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(it) }
                 val autoPick = when {
                     userDisabledCaptionForSession -> null
                     verifiedBangla != null && (cur.selectedCaption == null || cur.selectedCaption.url == verifiedBangla.url || !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(cur.selectedCaption)) -> verifiedBangla
@@ -1727,7 +1727,7 @@ class CinePulseViewModel(
                     captions = mergedList,
                     selectedCaption = autoPick,
                     isTranslatingBangla = false,
-                    subtitleStatusMessage = null
+                    subtitleStatusMessage = if (verifiedBangla == null && result.errorMessage != null) result.errorMessage else null
                 )
             }
         }
@@ -1753,6 +1753,76 @@ class CinePulseViewModel(
                 cacheDir = apiClient.subtitleCacheDir ?: context.cacheDir,
                 forceTranslate = true
             )
+        }
+    }
+
+    fun translateBestAvailableToBangla(context: Context) {
+        val current = _detailState.value
+        val item = current.selectedItem ?: return
+        userDisabledCaptionForSession = false
+
+        val active = current.selectedCaption
+        if (active != null && !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(active)) {
+            translateCaptionToBangla(context, active)
+            return
+        }
+
+        val candidate = current.captions.firstOrNull { BanglaSubtitleEngine.isEnglishTrack(it) }
+            ?: current.captions.firstOrNull { !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(it) }
+        if (candidate != null) {
+            translateCaptionToBangla(context, candidate)
+            return
+        }
+
+        if (active != null && BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(active)) {
+            emitToast("বাংলা সাবটাইটেল ইতিমধ্যেই চালু আছে")
+            return
+        }
+
+        // No tracks loaded yet — search cross-source captions by title and translate
+        val firstStreamId = current.streams.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
+        captionResolveJob?.cancel()
+        captionResolveJob = viewModelScope.launch {
+            _detailState.update {
+                it.copy(
+                    isTranslatingBangla = true,
+                    subtitleStatusMessage = "মুভির সাবটাইটেল খুঁজে বাংলা করা হচ্ছে…"
+                )
+            }
+            val result = runCatching {
+                apiClient.ensureBanglaCaptionsDetailed(
+                    item = item,
+                    season = current.selectedSeason,
+                    episode = current.selectedEpisode,
+                    isMovie = current.isMovie,
+                    existingCaptions = current.captions,
+                    firstStreamId = firstStreamId
+                )
+            }.getOrNull()
+
+            val bnTrack = result?.banglaTrack
+            if (result != null && bnTrack != null) {
+                _detailState.update { cur ->
+                    if (cur.selectedItem?.id != item.id) return@update cur
+                    val merged = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(result.captions + cur.captions)
+                    cur.copy(
+                        captions = merged,
+                        selectedCaption = bnTrack,
+                        isTranslatingBangla = false,
+                        subtitleStatusMessage = null
+                    )
+                }
+                emitToast("বাংলা সাবটাইটেল প্রস্তুত (${bnTrack.label})")
+            } else {
+                _detailState.update { cur ->
+                    if (cur.selectedItem?.id != item.id) return@update cur
+                    cur.copy(
+                        isTranslatingBangla = false,
+                        subtitleStatusMessage = "অনলাইন সাবটাইটেল পাওয়া যায়নি — ভিডিওর নিজস্ব ক্যাপশন থাকলে লাইভ বাংলা হবে অথবা + Add Subtitle দিন।"
+                    )
+                }
+                emitToast("অনলাইন সাবটাইটেল ফাইল পাওয়া যায়নি")
+            }
         }
     }
 

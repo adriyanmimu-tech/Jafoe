@@ -444,10 +444,9 @@ internal fun SmartPlayerSettingsDrawer(
     onOpenAddSubtitle: () -> Unit = {},
     onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
     isTranslatingBangla: Boolean = false,
-    liveVoiceTranslateEnabled: Boolean = false,
-    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
-    onToggleLiveVoiceTranslate: () -> Unit = {},
-    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
+    streamDialogueTranslateEnabled: Boolean = true,
+    onToggleStreamDialogueTranslate: () -> Unit = {},
+    onTranslateMovieToBangla: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -765,11 +764,11 @@ internal fun SmartPlayerSettingsDrawer(
                             }
                         }
 
-                        // Live Voice / Spoken Dialogue -> Bangla Subtitle
+                        // Movie Dialogue / Embedded Stream Language -> Bangla
                         SettingsSectionHeader(
-                            icon = CinedorIcons.Mic,
-                            title = "কথা → বাংলা (Live)",
-                            badge = if (liveVoiceTranslateEnabled) "ON • ${liveVoiceSourceLanguage.shortLabel}" else "Off"
+                            icon = CinedorIcons.Translate,
+                            title = "ওরার ভাষা → বাংলা",
+                            badge = if (streamDialogueTranslateEnabled) "Auto ON" else "Off"
                         )
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -777,16 +776,19 @@ internal fun SmartPlayerSettingsDrawer(
                         ) {
                             item {
                                 SmartSettingPill(
-                                    text = if (liveVoiceTranslateEnabled) "Stop Live" else "Start Live",
-                                    selected = liveVoiceTranslateEnabled,
-                                    onClick = onToggleLiveVoiceTranslate
+                                    text = if (isTranslatingBangla) "বাংলা হচ্ছে…" else "সব ভাষা → বাংলা করুন",
+                                    selected = isTranslatingBangla,
+                                    onClick = {
+                                        onDismiss()
+                                        onTranslateMovieToBangla()
+                                    }
                                 )
                             }
-                            items(VoiceSourceLanguage.entries) { lang ->
+                            item {
                                 SmartSettingPill(
-                                    text = lang.shortLabel,
-                                    selected = liveVoiceSourceLanguage == lang,
-                                    onClick = { onSelectVoiceSourceLanguage(lang) }
+                                    text = if (streamDialogueTranslateEnabled) "লাইভ ক্যাপশন বাংলা ON" else "লাইভ ক্যাপশন বাংলা OFF",
+                                    selected = streamDialogueTranslateEnabled,
+                                    onClick = onToggleStreamDialogueTranslate
                                 )
                             }
                         }

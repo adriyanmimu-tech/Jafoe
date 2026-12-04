@@ -57,7 +57,6 @@ import com.example.ui.theme.CinemaTintedSurface
 import com.example.ui.theme.CinedorIcons
 import com.example.ui.theme.GlassHairline
 import com.example.ui.theme.GlassSoftRim
-import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
@@ -74,7 +73,6 @@ fun AddSubtitleDialog(
     onAddSubtitleFile: (uri: Uri, displayName: String, translateToBangla: Boolean) -> Unit,
     onAddSubtitleUrl: (url: String, label: String, translateToBangla: Boolean) -> Unit,
     onAddSubtitleText: (rawText: String, label: String, translateToBangla: Boolean) -> Unit = { _, _, _ -> },
-    onStartLiveVoice: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -486,40 +484,6 @@ fun AddSubtitleDialog(
                                     color = ObsidianBackground
                                 )
                             }
-                        }
-                    }
-                }
-
-                if (onStartLiveVoice != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ObsidianCard)
-                            .border(0.85.dp, LiveEmerald.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                            .clickable {
-                                onDismiss()
-                                onStartLiveVoice()
-                            }
-                            .testTag("add_subtitle_live_voice_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = CinedorIcons.Mic,
-                                contentDescription = null,
-                                tint = LiveEmerald,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Text(
-                                text = "লাইভ কথা → বাংলা সাবটাইটেল চালু করুন (Mic)",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
-                            )
                         }
                     }
                 }

@@ -76,7 +76,6 @@ import com.example.data.model.StreamOption
 import com.example.data.remote.BanglaSubtitleEngine
 import com.example.data.remote.CinePulseJsonParser
 import com.example.ui.components.CinedorPosterImage
-import com.example.ui.components.VoiceSourceLanguage
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinemaGradientColors
@@ -386,8 +385,7 @@ internal fun DetailResourcesSection(
     subtitlesExpanded: Boolean,
     allEpisodesExpanded: Boolean,
     sportsChannelDropdownExpanded: Boolean,
-    liveVoiceTranslateEnabled: Boolean = false,
-    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
+    streamDialogueTranslateEnabled: Boolean = true,
     onToggleSportsDropdown: (Boolean) -> Unit,
     onOpenResourceInfo: () -> Unit,
     onOpenLanguageSheet: () -> Unit,
@@ -399,8 +397,8 @@ internal fun DetailResourcesSection(
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
     onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
-    onToggleLiveVoiceTranslate: () -> Unit = {},
-    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
+    onToggleStreamDialogueTranslate: () -> Unit = {},
+    onTranslateMovieToBangla: () -> Unit = {},
     onOpenAddSubtitle: () -> Unit = {}
 ) {
     val seasons = detail?.seasons.orEmpty()
@@ -641,20 +639,20 @@ internal fun DetailResourcesSection(
                     }
 
                     FilterChip(
-                        selected = liveVoiceTranslateEnabled,
-                        onClick = onToggleLiveVoiceTranslate,
+                        selected = streamDialogueTranslateEnabled,
+                        onClick = onTranslateMovieToBangla,
                         leadingIcon = {
                             Icon(
-                                imageVector = CinedorIcons.Mic,
+                                imageVector = CinedorIcons.Translate,
                                 contentDescription = null,
-                                tint = if (liveVoiceTranslateEnabled) LiveEmerald else TextSecondary,
+                                tint = if (streamDialogueTranslateEnabled) LiveEmerald else TextSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
                         },
                         label = {
                             Text(
-                                text = if (liveVoiceTranslateEnabled) "লাইভ কথা → বাংলা ON" else "লাইভ কথা → বাংলা",
-                                style = MaterialTheme.typography.labelMedium
+                                text = "ওরার ভাষা → বাংলা",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -663,7 +661,25 @@ internal fun DetailResourcesSection(
                             containerColor = ObsidianCard,
                             labelColor = TextSecondary
                         ),
-                        modifier = Modifier.testTag("detail_live_voice_bangla_chip")
+                        modifier = Modifier.testTag("detail_movie_translate_bangla_chip")
+                    )
+
+                    FilterChip(
+                        selected = streamDialogueTranslateEnabled,
+                        onClick = onToggleStreamDialogueTranslate,
+                        label = {
+                            Text(
+                                text = if (streamDialogueTranslateEnabled) "অটো লাইভ বাংলা ON" else "অটো লাইভ বাংলা OFF",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CinemaTintedSurface,
+                            selectedLabelColor = CinemaPeach,
+                            containerColor = ObsidianCard,
+                            labelColor = TextSecondary
+                        ),
+                        modifier = Modifier.testTag("detail_stream_live_bangla_chip")
                     )
 
                     FilterChip(
@@ -688,42 +704,9 @@ internal fun DetailResourcesSection(
                     }
                 }
 
-                if (liveVoiceTranslateEnabled) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "কথার ভাষা:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        VoiceSourceLanguage.entries.forEach { lang ->
-                            val selected = liveVoiceSourceLanguage == lang
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectVoiceSourceLanguage(lang) },
-                                label = {
-                                    Text(
-                                        text = "${lang.shortLabel} • ${lang.displayLabel}",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CinemaTintedSurface,
-                                    selectedLabelColor = CinemaPeach,
-                                    containerColor = ObsidianCard,
-                                    labelColor = TextSecondary
-                                )
-                            )
-                        }
-                    }
-                } else if (state.captions.isEmpty() && !state.isTranslatingBangla) {
+                if (state.captions.isEmpty() && !state.isTranslatingBangla) {
                     Text(
-                        text = "এই মুভির অটো সাবটাইটেল পাওয়া যায়নি • + Add Subtitle দিয়ে ফাইল/লিঙ্ক/টেক্সট দিন অথবা লাইভ কথা → বাংলা চালু করুন।",
+                        text = "যেকোনো বিদেশি ভাষা বা এমবেডেড সাবটাইটেল স্বয়ংক্রিয়ভাবে বাংলায় রূপান্তর হয় • চাইলে + Add Subtitle দিন।",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted
                     )

@@ -356,6 +356,9 @@ fun CinedorMainShell(
                     onTranslateCaptionToBangla = { track ->
                         viewModel.translateCaptionToBangla(subtitleContext, track)
                     },
+                    onTranslateMovieToBangla = {
+                        viewModel.translateBestAvailableToBangla(subtitleContext)
+                    },
                     onSelectDub = { viewModel.switchDubLanguage(it) },
                     onDownloadStream = { viewModel.startOfflineDownload(it) },
                     onPlayOffline = { viewModel.openOfflineDownload(it) },

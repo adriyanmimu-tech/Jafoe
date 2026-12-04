@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.data.remote.BanglaSubtitleEngine
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinemaGradientColors
@@ -193,10 +194,9 @@ internal fun CinedorPlayerControlsOverlay(
     onOpenAddSubtitle: () -> Unit = {},
     onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
     isTranslatingBangla: Boolean = false,
-    liveVoiceTranslateEnabled: Boolean = false,
-    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
-    onToggleLiveVoiceTranslate: () -> Unit = {},
-    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
+    streamDialogueTranslateEnabled: Boolean = true,
+    onToggleStreamDialogueTranslate: () -> Unit = {},
+    onTranslateMovieToBangla: () -> Unit = {},
     onEnterPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -791,16 +791,16 @@ internal fun CinedorPlayerControlsOverlay(
                                 testTag = "player_caption_button"
                             )
 
-                            // Live Voice-to-Bangla Quick Toggle
+                            // One-tap Movie Language -> Bangla Subtitle
                             GlassTopPillButton(
-                                icon = CinedorIcons.Mic,
-                                label = if (liveVoiceTranslateEnabled) "Live বাংলা" else "Voice→BN",
-                                active = liveVoiceTranslateEnabled,
+                                icon = CinedorIcons.Translate,
+                                label = if (isTranslatingBangla) "বাংলা…" else "→ বাংলা",
+                                active = BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(selectedCaption ?: CaptionTrack("", "", "", "")) || streamDialogueTranslateEnabled,
                                 onClick = {
                                     interactionTick++
-                                    onToggleLiveVoiceTranslate()
+                                    onTranslateMovieToBangla()
                                 },
-                                testTag = "player_live_voice_button"
+                                testTag = "player_translate_bangla_button"
                             )
                         }
 
@@ -1166,10 +1166,9 @@ internal fun CinedorPlayerControlsOverlay(
             onOpenAddSubtitle = onOpenAddSubtitle,
             onTranslateCaptionToBangla = onTranslateCaptionToBangla,
             isTranslatingBangla = isTranslatingBangla,
-            liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
-            liveVoiceSourceLanguage = liveVoiceSourceLanguage,
-            onToggleLiveVoiceTranslate = onToggleLiveVoiceTranslate,
-            onSelectVoiceSourceLanguage = onSelectVoiceSourceLanguage,
+            streamDialogueTranslateEnabled = streamDialogueTranslateEnabled,
+            onToggleStreamDialogueTranslate = onToggleStreamDialogueTranslate,
+            onTranslateMovieToBangla = onTranslateMovieToBangla,
             onDismiss = {
                 settingsDrawerOpen = false
                 interactionTick++

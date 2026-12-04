@@ -2,11 +2,13 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -48,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +71,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -81,11 +87,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.example.R
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.data.remote.BanglaSubtitleEngine
 import com.example.data.remote.CinePulseApiClient
 import com.example.data.remote.MovieBoxDirectClient
 import com.example.ui.theme.CinemaCoral
@@ -98,6 +106,7 @@ import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.CipherSuite
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
@@ -458,6 +467,7 @@ private fun buildConfiguredMediaItem(
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
             val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(capUrl))
+                .setId("cinedor_sub_${caption.id}")
                 .setMimeType(mime)
                 .setLanguage(caption.language.ifBlank { "bn" })
                 .setLabel(caption.label)
@@ -470,15 +480,29 @@ private fun buildConfiguredMediaItem(
 }
 
 @OptIn(UnstableApi::class)
-private fun applyCaptionTrackSelection(player: ExoPlayer, caption: CaptionTrack?) {
+private fun applyCaptionTrackSelection(
+    player: ExoPlayer,
+    caption: CaptionTrack?,
+    streamDialogueTranslateEnabled: Boolean
+) {
     val builder = player.trackSelectionParameters.buildUpon()
-    if (caption == null) {
-        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-    } else {
-        builder
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setPreferredTextLanguage(caption.language.ifBlank { "bn" })
-            .setSelectUndeterminedTextLanguage(true)
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+    when {
+        caption != null -> {
+            builder
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(caption.language.ifBlank { "bn" })
+                .setSelectUndeterminedTextLanguage(true)
+        }
+        streamDialogueTranslateEnabled -> {
+            builder
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(null)
+                .setSelectUndeterminedTextLanguage(true)
+        }
+        else -> {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        }
     }
     player.trackSelectionParameters = builder.build()
 }
@@ -500,10 +524,9 @@ fun CinePulseVideoPlayer(
     onOpenAddSubtitle: () -> Unit = {},
     onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
     isTranslatingBangla: Boolean = false,
-    liveVoiceTranslateEnabled: Boolean = false,
-    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
-    onToggleLiveVoiceTranslate: () -> Unit = {},
-    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
+    streamDialogueTranslateEnabled: Boolean = true,
+    onToggleStreamDialogueTranslate: () -> Unit = {},
+    onTranslateMovieToBangla: () -> Unit = {},
     onProgressUpdate: (positionMs: Long, durationMs: Long, force: Boolean) -> Unit,
     onStreamExhausted: (StreamOption, Int?) -> Boolean = { _, _ -> false },
     onRefreshStream: () -> Unit = {},
@@ -517,11 +540,13 @@ fun CinePulseVideoPlayer(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val latestOnStreamExhausted by rememberUpdatedState(onStreamExhausted)
     val latestOnRefreshStream by rememberUpdatedState(onRefreshStream)
     val latestOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
     val latestOnNextEpisode by rememberUpdatedState(onNextEpisode)
     val latestIsInPipMode by rememberUpdatedState(isInPipMode)
+    val latestStreamDialogueTranslateEnabled by rememberUpdatedState(streamDialogueTranslateEnabled)
 
     val profiles = remember(stream.url, stream.headers) { buildPlaybackProfiles(stream) }
 
@@ -545,6 +570,8 @@ fun CinePulseVideoPlayer(
     var sleepRemainingSec by remember { mutableIntStateOf(0) }
     var preservedPositionMs by remember(stream.url) { mutableLongStateOf(initialPositionMs.coerceAtLeast(0L)) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var liveStreamCueRaw by remember(stream.url) { mutableStateOf("") }
+    var liveStreamCueBangla by remember(stream.url) { mutableStateOf("") }
 
     val speeds = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     val activeProfile = profiles[profileIndex.coerceIn(0, profiles.lastIndex)]
@@ -552,6 +579,8 @@ fun CinePulseVideoPlayer(
     val isYouTubeMode = activeProfile.engine == TransportEngine.YOUTUBE_EMBED
     val effectiveCaption = if (captionBypassed) null else caption
     val latestEffectiveCaption by rememberUpdatedState(effectiveCaption)
+    val liveCueOverlayActive = streamDialogueTranslateEnabled &&
+        (effectiveCaption == null || !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(effectiveCaption))
 
     val exoPlayer = remember(stream.url, profileIndex, retryNonce, isWebViewMode, isYouTubeMode) {
         if (isWebViewMode || isYouTubeMode) {
@@ -584,32 +613,38 @@ fun CinePulseVideoPlayer(
                 }
             }
 
+            // Wrap HTTP factories in DefaultDataSource.Factory so local file:// and content:// .vtt subtitles
+            // always load alongside https:// video streams!
             val dataSourceFactory: DataSource.Factory = when (activeProfile.engine) {
                 TransportEngine.LOCAL_FILE -> {
                     DefaultDataSource.Factory(context)
                 }
                 TransportEngine.NATIVE_HTTP_URL_CONN -> {
-                    DefaultHttpDataSource.Factory()
+                    val httpFactory = DefaultHttpDataSource.Factory()
                         .setUserAgent(activeProfile.userAgent)
                         .setDefaultRequestProperties(requestHeaders)
                         .setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(8_000)
                         .setReadTimeoutMs(18_000)
+                    DefaultDataSource.Factory(context, httpFactory)
                 }
                 TransportEngine.OKHTTP_EDGE_POP_H1 -> {
-                    OkHttpDataSource.Factory(edgePopMediaOkHttpClient)
+                    val httpFactory = OkHttpDataSource.Factory(edgePopMediaOkHttpClient)
                         .setUserAgent(activeProfile.userAgent)
                         .setDefaultRequestProperties(requestHeaders)
+                    DefaultDataSource.Factory(context, httpFactory)
                 }
                 TransportEngine.OKHTTP_H2 -> {
-                    OkHttpDataSource.Factory(h2MediaOkHttpClient)
+                    val httpFactory = OkHttpDataSource.Factory(h2MediaOkHttpClient)
                         .setUserAgent(activeProfile.userAgent)
                         .setDefaultRequestProperties(requestHeaders)
+                    DefaultDataSource.Factory(context, httpFactory)
                 }
                 else -> {
-                    OkHttpDataSource.Factory(sharedMediaOkHttpClient)
+                    val httpFactory = OkHttpDataSource.Factory(sharedMediaOkHttpClient)
                         .setUserAgent(activeProfile.userAgent)
                         .setDefaultRequestProperties(requestHeaders)
+                    DefaultDataSource.Factory(context, httpFactory)
                 }
             }
 
@@ -629,7 +664,7 @@ fun CinePulseVideoPlayer(
                 .setLoadControl(fastLoadControl)
                 .build()
                 .apply {
-                    applyCaptionTrackSelection(this, effectiveCaption)
+                    applyCaptionTrackSelection(this, effectiveCaption, streamDialogueTranslateEnabled)
                     setMediaItem(buildConfiguredMediaItem(activeProfile, stream, effectiveCaption))
                     val seekTarget = preservedPositionMs
                     if (seekTarget > 0L) {
@@ -646,7 +681,7 @@ fun CinePulseVideoPlayer(
     var initialCaptionBound by remember(exoPlayer) { mutableStateOf(false) }
     LaunchedEffect(exoPlayer, effectiveCaption?.url, effectiveCaption?.id) {
         val player = exoPlayer ?: return@LaunchedEffect
-        applyCaptionTrackSelection(player, effectiveCaption)
+        applyCaptionTrackSelection(player, effectiveCaption, latestStreamDialogueTranslateEnabled)
         if (!initialCaptionBound) {
             initialCaptionBound = true
             return@LaunchedEffect
@@ -656,6 +691,15 @@ fun CinePulseVideoPlayer(
         player.setMediaItem(buildConfiguredMediaItem(activeProfile, stream, effectiveCaption), resumeAt)
         player.playWhenReady = wasPlaying
         player.prepare()
+    }
+
+    LaunchedEffect(exoPlayer, streamDialogueTranslateEnabled, effectiveCaption?.id) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        applyCaptionTrackSelection(player, effectiveCaption, streamDialogueTranslateEnabled)
+        if (!liveCueOverlayActive) {
+            liveStreamCueRaw = ""
+            liveStreamCueBangla = ""
+        }
     }
 
     // Clear temporary 2x hold boost if playback error interrupts gesture
@@ -697,6 +741,57 @@ fun CinePulseVideoPlayer(
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val activeCap = latestEffectiveCaption ?: return
+                val expectedId = "cinedor_sub_${activeCap.id}"
+                for (group in tracks.groups) {
+                    if (group.type != C.TRACK_TYPE_TEXT) continue
+                    for (idx in 0 until group.length) {
+                        val fmt = group.getTrackFormat(idx)
+                        val isTargetExternal = fmt.id?.contains(expectedId) == true ||
+                            (fmt.label == activeCap.label && fmt.language == activeCap.language.ifBlank { "bn" })
+                        if (isTargetExternal) {
+                            if (!group.isTrackSelected(idx)) {
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, idx))
+                                    .build()
+                            }
+                            return
+                        }
+                    }
+                }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                val activeCap = latestEffectiveCaption
+                val shouldLiveTranslate = latestStreamDialogueTranslateEnabled &&
+                    (activeCap == null || !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(activeCap))
+                if (!shouldLiveTranslate) return
+
+                val joined = cueGroup.cues
+                    .mapNotNull { it.text?.toString()?.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+                if (joined.isBlank()) {
+                    liveStreamCueRaw = ""
+                    liveStreamCueBangla = ""
+                    return
+                }
+                if (BanglaSubtitleEngine.hasBengaliScript(joined)) {
+                    liveStreamCueRaw = ""
+                    liveStreamCueBangla = joined
+                    return
+                }
+                liveStreamCueRaw = joined
+                scope.launch {
+                    val translated = BanglaSubtitleEngine.translateTextToBengali(joined)
+                    if (liveStreamCueRaw == joined && translated.isNotBlank()) {
+                        liveStreamCueBangla = translated
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -865,6 +960,16 @@ fun CinePulseVideoPlayer(
                 VideoResizeOption.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 VideoResizeOption.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             }
+            val banglaCaptionStyle = remember {
+                CaptionStyleCompat(
+                    android.graphics.Color.WHITE,
+                    0xE0090C12.toInt(),
+                    android.graphics.Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                    android.graphics.Color.BLACK,
+                    Typeface.DEFAULT_BOLD
+                )
+            }
             AndroidView(
                 factory = { ctx ->
                     (LayoutInflater.from(ctx).inflate(R.layout.cinedor_player_view, null, false) as PlayerView).apply {
@@ -875,7 +980,14 @@ fun CinePulseVideoPlayer(
                         isFocusable = false
                         resizeMode = targetResizeMode
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                        subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
+                        subtitleView?.apply {
+                            setApplyEmbeddedStyles(false)
+                            setApplyEmbeddedFontSizes(false)
+                            setStyle(banglaCaptionStyle)
+                            setBottomPaddingFraction(0.08f)
+                            setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
+                            visibility = if (liveCueOverlayActive) View.GONE else View.VISIBLE
+                        }
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -891,7 +1003,14 @@ fun CinePulseVideoPlayer(
                     if (view.resizeMode != targetResizeMode) {
                         view.resizeMode = targetResizeMode
                     }
-                    view.subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
+                    view.subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                        setStyle(banglaCaptionStyle)
+                        setBottomPaddingFraction(0.08f)
+                        setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale)
+                        visibility = if (liveCueOverlayActive) View.GONE else View.VISIBLE
+                    }
                 },
                 onRelease = { view ->
                     view.player = null
@@ -1061,10 +1180,9 @@ fun CinePulseVideoPlayer(
                 onOpenAddSubtitle = onOpenAddSubtitle,
                 onTranslateCaptionToBangla = onTranslateCaptionToBangla,
                 isTranslatingBangla = isTranslatingBangla,
-                liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
-                liveVoiceSourceLanguage = liveVoiceSourceLanguage,
-                onToggleLiveVoiceTranslate = onToggleLiveVoiceTranslate,
-                onSelectVoiceSourceLanguage = onSelectVoiceSourceLanguage,
+                streamDialogueTranslateEnabled = streamDialogueTranslateEnabled,
+                onToggleStreamDialogueTranslate = onToggleStreamDialogueTranslate,
+                onTranslateMovieToBangla = onTranslateMovieToBangla,
                 onEnterPip = onEnterPip,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1238,14 +1356,11 @@ fun CinePulseVideoPlayer(
             }
         }
 
-            if (!isInPipMode && playbackError == null) {
-                LiveVoiceBanglaSubtitleOverlay(
-                    enabled = liveVoiceTranslateEnabled,
-                    sourceLanguage = liveVoiceSourceLanguage,
+            if (!isInPipMode && playbackError == null && liveCueOverlayActive) {
+                MovieDialogueBanglaOverlay(
+                    banglaText = liveStreamCueBangla,
+                    sourceText = liveStreamCueRaw,
                     isFullscreen = isFullscreen,
-                    onDisable = {
-                        if (liveVoiceTranslateEnabled) onToggleLiveVoiceTranslate()
-                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = if (isFullscreen) 56.dp else 44.dp)

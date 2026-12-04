@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -78,6 +79,8 @@ import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CinePulseVideoPlayer
 import com.example.ui.components.CinedorPosterImage
 import com.example.ui.components.PosterCard
+import com.example.ui.components.VoiceSourceLanguage
+import com.example.ui.components.rememberLiveVoicePermissionRequester
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGradientColors
 import com.example.ui.theme.ObsidianBackground
@@ -109,6 +112,8 @@ fun DetailPlayerScreen(
     onSelectCaption: (CaptionTrack?) -> Unit,
     onAddSubtitleFile: (Uri, String, Boolean) -> Unit = { _, _, _ -> },
     onAddSubtitleUrl: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onAddSubtitleText: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
     onSelectDub: (DubOption) -> Unit = {},
     onDownloadStream: (StreamOption) -> Unit = {},
     onPlayOffline: (DownloadedMediaItem) -> Unit = {},
@@ -136,6 +141,35 @@ fun DetailPlayerScreen(
     var downloadSheetVisible by remember { mutableStateOf(false) }
     var addSubtitleDialogVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
+    var liveVoiceTranslateEnabled by rememberSaveable { mutableStateOf(false) }
+    var liveVoiceSourceLanguage by rememberSaveable { mutableStateOf(VoiceSourceLanguage.ENGLISH) }
+
+    val requestLiveVoicePermission = rememberLiveVoicePermissionRequester { granted ->
+        if (granted) {
+            liveVoiceTranslateEnabled = true
+        } else {
+            liveVoiceTranslateEnabled = false
+            Toast.makeText(
+                context,
+                "লাইভ কথা বাংলা অনুবাদের জন্য মাইক্রোফোন অনুমতি দিন",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val toggleLiveVoiceTranslate: () -> Unit = {
+        if (liveVoiceTranslateEnabled) {
+            liveVoiceTranslateEnabled = false
+        } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            Toast.makeText(
+                context,
+                "এই ডিভাইসে ভয়েস রেকগনিশন উপলব্ধ নয় — Add Subtitle → কথা / টেক্সট ব্যবহার করুন",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            requestLiveVoicePermission()
+        }
+    }
 
     // Smooth orientation & immersive bar control without flicker on toggle
     LaunchedEffect(isFullscreen) {
@@ -164,6 +198,9 @@ fun DetailPlayerScreen(
             seasonSheetVisible = false
             downloadSheetVisible = false
             onCloseStaff()
+        }
+        if (isInPipMode) {
+            liveVoiceTranslateEnabled = false
         }
     }
 
@@ -267,6 +304,12 @@ fun DetailPlayerScreen(
                     onSelectStream = onSelectStream,
                     onSelectCaption = onSelectCaption,
                     onOpenAddSubtitle = { addSubtitleDialogVisible = true },
+                    onTranslateCaptionToBangla = onTranslateCaptionToBangla,
+                    isTranslatingBangla = state.isTranslatingBangla,
+                    liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
+                    liveVoiceSourceLanguage = liveVoiceSourceLanguage,
+                    onToggleLiveVoiceTranslate = toggleLiveVoiceTranslate,
+                    onSelectVoiceSourceLanguage = { liveVoiceSourceLanguage = it },
                     onProgressUpdate = onProgressUpdate,
                     onStreamExhausted = onStreamExhausted,
                     onRefreshStream = onRetryStream,
@@ -392,6 +435,7 @@ fun DetailPlayerScreen(
                         currentDownloadRecord = currentDownloadRecord,
                         captions = state.captions,
                         selectedCaption = state.selectedCaption,
+                        isTranslatingBangla = state.isTranslatingBangla,
                         onToggleWatchlist = { onToggleWatchlist(displayItem) },
                         onShare = {
                             runCatching {
@@ -441,15 +485,21 @@ fun DetailPlayerScreen(
                         subtitlesExpanded = subtitlesExpanded,
                         allEpisodesExpanded = allEpisodesExpanded,
                         sportsChannelDropdownExpanded = sportsChannelDropdownExpanded,
+                        liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
+                        liveVoiceSourceLanguage = liveVoiceSourceLanguage,
                         onToggleSportsDropdown = { sportsChannelDropdownExpanded = it },
                         onOpenResourceInfo = { resourceInfoDialogVisible = true },
                         onOpenLanguageSheet = { languageSheetVisible = true },
                         onOpenQualitySheet = { qualitySheetVisible = true },
                         onOpenSeasonSheet = { seasonSheetVisible = true },
                         onToggleAllEpisodes = { allEpisodesExpanded = !allEpisodesExpanded },
+                        onToggleSubtitlesPanel = { subtitlesExpanded = !subtitlesExpanded },
                         onSelectEpisode = onSelectEpisode,
                         onSelectStream = onSelectStream,
                         onSelectCaption = onSelectCaption,
+                        onTranslateCaptionToBangla = onTranslateCaptionToBangla,
+                        onToggleLiveVoiceTranslate = toggleLiveVoiceTranslate,
+                        onSelectVoiceSourceLanguage = { liveVoiceSourceLanguage = it },
                         onOpenAddSubtitle = { addSubtitleDialogVisible = true }
                     )
                 }
@@ -644,6 +694,8 @@ fun DetailPlayerScreen(
         AddSubtitleDialog(
             onAddSubtitleFile = onAddSubtitleFile,
             onAddSubtitleUrl = onAddSubtitleUrl,
+            onAddSubtitleText = onAddSubtitleText,
+            onStartLiveVoice = toggleLiveVoiceTranslate,
             onDismiss = { addSubtitleDialogVisible = false }
         )
     }

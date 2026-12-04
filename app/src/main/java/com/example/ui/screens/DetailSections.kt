@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,8 +73,10 @@ import com.example.data.model.MediaDetail
 import com.example.data.model.MediaItem
 import com.example.data.model.SeasonInfo
 import com.example.data.model.StreamOption
+import com.example.data.remote.BanglaSubtitleEngine
 import com.example.data.remote.CinePulseJsonParser
 import com.example.ui.components.CinedorPosterImage
+import com.example.ui.components.VoiceSourceLanguage
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinemaGradientColors
@@ -106,6 +110,7 @@ internal fun DetailHeaderMetaSection(
     currentDownloadRecord: DownloadedMediaItem?,
     captions: List<CaptionTrack>,
     selectedCaption: CaptionTrack?,
+    isTranslatingBangla: Boolean = false,
     onToggleWatchlist: () -> Unit,
     onShare: () -> Unit,
     onDownloadClick: () -> Unit,
@@ -351,10 +356,15 @@ internal fun DetailHeaderMetaSection(
             }
             if (!isYouTubeItem) {
                 item {
+                    val ccPillLabel = when {
+                        isTranslatingBangla -> "বাংলা হচ্ছে…"
+                        selectedCaption != null -> selectedCaption.label
+                        else -> stringResource(R.string.detail_subtitles)
+                    }
                     DetailActionPill(
                         icon = CinedorIcons.ClosedCaption,
-                        label = selectedCaption?.label ?: stringResource(R.string.detail_subtitles),
-                        active = selectedCaption != null,
+                        label = ccPillLabel,
+                        active = selectedCaption != null || isTranslatingBangla,
                         onClick = onToggleSubtitlesPanel,
                         testTag = "detail_subtitles_toggle"
                     )
@@ -364,6 +374,7 @@ internal fun DetailHeaderMetaSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailResourcesSection(
     item: MediaItem,
@@ -375,15 +386,21 @@ internal fun DetailResourcesSection(
     subtitlesExpanded: Boolean,
     allEpisodesExpanded: Boolean,
     sportsChannelDropdownExpanded: Boolean,
+    liveVoiceTranslateEnabled: Boolean = false,
+    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
     onToggleSportsDropdown: (Boolean) -> Unit,
     onOpenResourceInfo: () -> Unit,
     onOpenLanguageSheet: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     onOpenSeasonSheet: () -> Unit,
     onToggleAllEpisodes: () -> Unit,
+    onToggleSubtitlesPanel: () -> Unit = {},
     onSelectEpisode: (Int, Int) -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
+    onToggleLiveVoiceTranslate: () -> Unit = {},
+    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
     onOpenAddSubtitle: () -> Unit = {}
 ) {
     val seasons = detail?.seasons.orEmpty()
@@ -520,16 +537,68 @@ internal fun DetailResourcesSection(
                         testTag = "detail_season_selector_button"
                     )
                 }
+
+                // Quick Subtitle / Bangla CC Selector Chip
+                val isYouTube = item.source.equals("youtube", ignoreCase = true) || item.id.startsWith("yt_")
+                if (!isYouTube) {
+                    val ccChipLabel = when {
+                        state.isTranslatingBangla -> "CC: বাংলা হচ্ছে…"
+                        state.selectedCaption != null -> "CC: ${state.selectedCaption.label}"
+                        else -> "CC: বাংলা / Add"
+                    }
+                    ResourceSelectorChip(
+                        label = ccChipLabel,
+                        highlighted = state.selectedCaption != null || state.isTranslatingBangla,
+                        onClick = onToggleSubtitlesPanel,
+                        testTag = "detail_resources_subtitle_chip"
+                    )
+                }
             }
         }
 
         val isYouTubeItem = item.source.equals("youtube", ignoreCase = true) || item.id.startsWith("yt_")
         AnimatedVisibility(visible = subtitlesExpanded && !isYouTubeItem) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                if (state.isTranslatingBangla) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaTintedSurface)
+                            .border(0.75.dp, CinemaCoral.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = CinemaPeach,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = state.subtitleStatusMessage ?: "বাংলা সাবটাইটেল অনুবাদ হচ্ছে…",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = CinemaPeach
+                        )
+                    }
+                } else if (!state.subtitleStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.subtitleStatusMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     FilterChip(
                         selected = false,
                         onClick = onOpenAddSubtitle,
@@ -537,27 +606,126 @@ internal fun DetailResourcesSection(
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = CinemaTintedSurface,
                             labelColor = CinemaPeach
-                        )
+                        ),
+                        modifier = Modifier.testTag("detail_add_subtitle_chip")
                     )
-                }
-                item {
+
+                    val activeTrack = state.selectedCaption
+                    if (activeTrack != null &&
+                        !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(activeTrack) &&
+                        !state.isTranslatingBangla
+                    ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onTranslateCaptionToBangla(activeTrack) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = CinedorIcons.Translate,
+                                    contentDescription = null,
+                                    tint = ObsidianBackground,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "বাংলা অনুবাদ করুন",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CinemaPeach,
+                                labelColor = ObsidianBackground
+                            ),
+                            modifier = Modifier.testTag("detail_translate_bangla_chip")
+                        )
+                    }
+
+                    FilterChip(
+                        selected = liveVoiceTranslateEnabled,
+                        onClick = onToggleLiveVoiceTranslate,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = CinedorIcons.Mic,
+                                contentDescription = null,
+                                tint = if (liveVoiceTranslateEnabled) LiveEmerald else TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (liveVoiceTranslateEnabled) "লাইভ কথা → বাংলা ON" else "লাইভ কথা → বাংলা",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LiveEmerald.copy(alpha = 0.2f),
+                            selectedLabelColor = LiveEmerald,
+                            containerColor = ObsidianCard,
+                            labelColor = TextSecondary
+                        ),
+                        modifier = Modifier.testTag("detail_live_voice_bangla_chip")
+                    )
+
                     FilterChip(
                         selected = state.selectedCaption == null,
                         onClick = { onSelectCaption(null) },
-                        label = { Text("Off", style = MaterialTheme.typography.labelMedium) }
+                        label = { Text("Off", style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.testTag("detail_subtitle_off_chip")
                     )
-                }
-                items(state.captions, key = { it.url }) { track ->
-                    FilterChip(
-                        selected = state.selectedCaption?.url == track.url,
-                        onClick = { onSelectCaption(track) },
-                        label = { Text(track.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CinemaTintedSurface,
-                            selectedLabelColor = CinemaPeach,
-                            containerColor = ObsidianCard,
-                            labelColor = TextSecondary
+
+                    state.captions.forEach { track ->
+                        FilterChip(
+                            selected = state.selectedCaption?.url == track.url,
+                            onClick = { onSelectCaption(track) },
+                            label = { Text(track.label, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CinemaTintedSurface,
+                                selectedLabelColor = CinemaPeach,
+                                containerColor = ObsidianCard,
+                                labelColor = TextSecondary
+                            )
                         )
+                    }
+                }
+
+                if (liveVoiceTranslateEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "কথার ভাষা:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        VoiceSourceLanguage.entries.forEach { lang ->
+                            val selected = liveVoiceSourceLanguage == lang
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectVoiceSourceLanguage(lang) },
+                                label = {
+                                    Text(
+                                        text = "${lang.shortLabel} • ${lang.displayLabel}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = CinemaTintedSurface,
+                                    selectedLabelColor = CinemaPeach,
+                                    containerColor = ObsidianCard,
+                                    labelColor = TextSecondary
+                                )
+                            )
+                        }
+                    }
+                } else if (state.captions.isEmpty() && !state.isTranslatingBangla) {
+                    Text(
+                        text = "এই মুভির অটো সাবটাইটেল পাওয়া যায়নি • + Add Subtitle দিয়ে ফাইল/লিঙ্ক/টেক্সট দিন অথবা লাইভ কথা → বাংলা চালু করুন।",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
                     )
                 }
             }

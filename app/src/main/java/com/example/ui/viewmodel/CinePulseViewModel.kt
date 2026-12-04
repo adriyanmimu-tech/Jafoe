@@ -1677,12 +1677,21 @@ class CinePulseViewModel(
         initialCaptions: List<CaptionTrack>,
         streams: List<StreamOption>
     ) {
-        if (BanglaSubtitleEngine.pickPreferredBanglaTrack(initialCaptions) != null) return
+        if (initialCaptions.any { BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(it) }) {
+            _detailState.update { it.copy(isTranslatingBangla = false, subtitleStatusMessage = null) }
+            return
+        }
         captionResolveJob?.cancel()
         val firstStreamId = streams.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
         captionResolveJob = viewModelScope.launch {
-            val resolvedCaptions = runCatching {
-                apiClient.ensureBanglaCaptions(
+            _detailState.update {
+                it.copy(
+                    isTranslatingBangla = true,
+                    subtitleStatusMessage = "বাংলা সাবটাইটেল তৈরি হচ্ছে…"
+                )
+            }
+            val result = runCatching {
+                apiClient.ensureBanglaCaptionsDetailed(
                     item = item,
                     season = season,
                     episode = episode,
@@ -1690,26 +1699,36 @@ class CinePulseViewModel(
                     existingCaptions = initialCaptions,
                     firstStreamId = firstStreamId
                 )
-            }.getOrDefault(initialCaptions)
+            }.getOrNull()
 
-            if (resolvedCaptions.isNotEmpty()) {
-                val banglaTrack = BanglaSubtitleEngine.pickPreferredBanglaTrack(resolvedCaptions)
-                _detailState.update { cur ->
-                    if (cur.selectedItem?.id == item.id &&
-                        (isMovie || (cur.selectedSeason == season && cur.selectedEpisode == episode))
-                    ) {
-                        val mergedList = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(
-                            resolvedCaptions + cur.captions
-                        )
-                        val autoPick = cur.selectedCaption ?: if (!userDisabledCaptionForSession) banglaTrack else null
-                        cur.copy(
-                            captions = mergedList,
-                            selectedCaption = autoPick
-                        )
-                    } else {
-                        cur
-                    }
+            _detailState.update { cur ->
+                if (cur.selectedItem?.id != item.id ||
+                    (!isMovie && (cur.selectedSeason != season || cur.selectedEpisode != episode))
+                ) {
+                    return@update cur
                 }
+                if (result == null || result.captions.isEmpty()) {
+                    return@update cur.copy(
+                        isTranslatingBangla = false,
+                        subtitleStatusMessage = null
+                    )
+                }
+                val mergedList = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(
+                    result.captions + cur.captions
+                )
+                val verifiedBangla = result.banglaTrack
+                    ?: BanglaSubtitleEngine.pickPreferredBanglaTrack(mergedList)
+                val autoPick = when {
+                    userDisabledCaptionForSession -> null
+                    verifiedBangla != null && (cur.selectedCaption == null || cur.selectedCaption.url == verifiedBangla.url || !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(cur.selectedCaption)) -> verifiedBangla
+                    else -> cur.selectedCaption
+                }
+                cur.copy(
+                    captions = mergedList,
+                    selectedCaption = autoPick,
+                    isTranslatingBangla = false,
+                    subtitleStatusMessage = null
+                )
             }
         }
     }
@@ -1717,6 +1736,24 @@ class CinePulseViewModel(
     fun selectCaptionTrack(track: CaptionTrack?) {
         userDisabledCaptionForSession = (track == null)
         _detailState.update { it.copy(selectedCaption = track) }
+    }
+
+    fun translateCaptionToBangla(context: Context, track: CaptionTrack) {
+        val current = _detailState.value
+        val item = current.selectedItem ?: return
+        userDisabledCaptionForSession = false
+        emitToast("বাংলায় অনুবাদ হচ্ছে…")
+        viewModelScope.launch {
+            attachCustomTrackAndMaybeTranslate(
+                item = item,
+                season = current.selectedSeason,
+                episode = current.selectedEpisode,
+                rawTrack = track,
+                translateToBangla = true,
+                cacheDir = apiClient.subtitleCacheDir ?: context.cacheDir,
+                forceTranslate = true
+            )
+        }
     }
 
     fun addCustomSubtitleFile(
@@ -1730,7 +1767,7 @@ class CinePulseViewModel(
         val season = current.selectedSeason
         val episode = current.selectedEpisode
         userDisabledCaptionForSession = false
-        emitToast(if (translateToBangla) "Adding & preparing বাংলা subtitle…" else "Adding subtitle file…")
+        emitToast(if (translateToBangla) "ফাইল থেকে বাংলা সাবটাইটেল তৈরি হচ্ছে…" else "সাবটাইটেল যুক্ত হচ্ছে…")
 
         viewModelScope.launch {
             val savedFile = withContext(Dispatchers.IO) {
@@ -1756,7 +1793,7 @@ class CinePulseViewModel(
             val baseLabel = displayName.substringBeforeLast('.').ifBlank { "Custom" }.take(24)
             val rawTrack = CaptionTrack(
                 id = "custom_${System.currentTimeMillis()}",
-                language = if (translateToBangla) "en" else "bn",
+                language = "und",
                 label = baseLabel,
                 url = Uri.fromFile(savedFile).toString()
             )
@@ -1766,12 +1803,14 @@ class CinePulseViewModel(
                 episode = episode,
                 rawTrack = rawTrack,
                 translateToBangla = translateToBangla,
-                cacheDir = context.cacheDir
+                cacheDir = apiClient.subtitleCacheDir ?: context.cacheDir,
+                forceTranslate = false
             )
         }
     }
 
     fun addCustomSubtitleUrl(
+        context: Context,
         url: String,
         label: String,
         translateToBangla: Boolean
@@ -1784,9 +1823,10 @@ class CinePulseViewModel(
         val current = _detailState.value
         val item = current.selectedItem ?: return
         userDisabledCaptionForSession = false
+        emitToast(if (translateToBangla) "লিংক থেকে বাংলা সাবটাইটেল তৈরি হচ্ছে…" else "সাবটাইটেল লোড হচ্ছে…")
         val rawTrack = CaptionTrack(
             id = "custom_url_${System.currentTimeMillis()}",
-            language = "en",
+            language = "und",
             label = label.ifBlank { "Custom" }.take(24),
             url = cleanUrl
         )
@@ -1797,8 +1837,57 @@ class CinePulseViewModel(
                 episode = current.selectedEpisode,
                 rawTrack = rawTrack,
                 translateToBangla = translateToBangla,
-                cacheDir = null
+                cacheDir = apiClient.subtitleCacheDir ?: context.cacheDir,
+                forceTranslate = false
             )
+        }
+    }
+
+    fun addCustomSubtitleText(
+        context: Context,
+        rawText: String,
+        label: String,
+        translateToBangla: Boolean
+    ) {
+        val current = _detailState.value
+        val item = current.selectedItem ?: return
+        if (rawText.isBlank()) {
+            emitToast("Enter dialogue or subtitle text")
+            return
+        }
+        userDisabledCaptionForSession = false
+        emitToast(if (translateToBangla) "কথা বাংলায় অনুবাদ হচ্ছে…" else "সাবটাইটেল তৈরি হচ্ছে…")
+        viewModelScope.launch {
+            _detailState.update {
+                it.copy(
+                    isTranslatingBangla = translateToBangla,
+                    subtitleStatusMessage = if (translateToBangla) "বাংলায় অনুবাদ হচ্ছে…" else null
+                )
+            }
+            val dir = apiClient.subtitleCacheDir ?: context.cacheDir
+            val result = BanglaSubtitleEngine.createTrackFromDialogueText(
+                cacheDir = dir,
+                rawText = rawText,
+                label = label,
+                translateToBangla = translateToBangla
+            )
+            val createdTrack = result.banglaTrack
+            if (createdTrack == null) {
+                _detailState.update { it.copy(isTranslatingBangla = false, subtitleStatusMessage = null) }
+                emitToast(result.errorMessage ?: "Could not create subtitle")
+                return@launch
+            }
+            _detailState.update { cur ->
+                if (cur.selectedItem?.id != item.id) return@update cur
+                val merged = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(listOf(createdTrack) + cur.captions)
+                cur.copy(
+                    captions = merged,
+                    selectedCaption = createdTrack,
+                    isTranslatingBangla = false,
+                    subtitleStatusMessage = null
+                )
+            }
+            emitToast("Subtitle ready: ${createdTrack.label}")
         }
     }
 
@@ -1808,32 +1897,57 @@ class CinePulseViewModel(
         episode: Int,
         rawTrack: CaptionTrack,
         translateToBangla: Boolean,
-        cacheDir: File?
+        cacheDir: File?,
+        forceTranslate: Boolean
     ) {
         _detailState.update { cur ->
             if (cur.selectedItem?.id != item.id) return@update cur
             val merged = (listOf(rawTrack) + cur.captions).distinctBy { it.url }
-            cur.copy(captions = merged, selectedCaption = rawTrack)
+            cur.copy(
+                captions = merged,
+                selectedCaption = rawTrack,
+                isTranslatingBangla = translateToBangla,
+                subtitleStatusMessage = if (translateToBangla) "বাংলায় অনুবাদ হচ্ছে…" else null
+            )
         }
 
         if (translateToBangla && cacheDir != null) {
-            val translated = runCatching {
-                BanglaSubtitleEngine.ensureBanglaSubtitle(
+            val result = runCatching {
+                BanglaSubtitleEngine.ensureBanglaSubtitleDetailed(
                     cacheDir = cacheDir,
                     captions = listOf(rawTrack),
                     mediaTitle = item.title,
                     season = season,
-                    episode = episode
+                    episode = episode,
+                    forceTranslate = forceTranslate
                 )
-            }.getOrDefault(listOf(rawTrack))
-            val bnTrack = BanglaSubtitleEngine.pickPreferredBanglaTrack(translated) ?: rawTrack
+            }.getOrNull()
+
+            val bnTrack = result?.banglaTrack
+            if (result != null && result.translatedSuccess && bnTrack != null) {
+                _detailState.update { cur ->
+                    if (cur.selectedItem?.id != item.id) return@update cur
+                    val merged = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(result.captions + cur.captions)
+                    cur.copy(
+                        captions = merged,
+                        selectedCaption = bnTrack,
+                        isTranslatingBangla = false,
+                        subtitleStatusMessage = null
+                    )
+                }
+                emitToast("বাংলা সাবটাইটেল প্রস্তুত (${bnTrack.label})")
+            } else {
+                _detailState.update { cur ->
+                    if (cur.selectedItem?.id != item.id) return@update cur
+                    cur.copy(isTranslatingBangla = false, subtitleStatusMessage = null)
+                }
+                emitToast(result?.errorMessage ?: "বাংলায় অনুবাদ করা যায়নি — ইন্টারনেট চেক করুন")
+            }
+        } else {
             _detailState.update { cur ->
                 if (cur.selectedItem?.id != item.id) return@update cur
-                val merged = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(translated + cur.captions)
-                cur.copy(captions = merged, selectedCaption = bnTrack)
+                cur.copy(isTranslatingBangla = false, subtitleStatusMessage = null)
             }
-            emitToast("Subtitle ready: ${bnTrack.label}")
-        } else {
             emitToast("Subtitle ready: ${rawTrack.label}")
         }
     }

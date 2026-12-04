@@ -108,6 +108,9 @@ class CinePulseApiClient(
         }
     }
 
+    val subtitleCacheDir: File?
+        get() = cacheDir
+
     fun rotateDirectHost() {
         movieBoxDirect.rotatePreferredHost()
     }
@@ -1573,35 +1576,44 @@ class CinePulseApiClient(
     ): List<CaptionTrack> = withContext(Dispatchers.Default) {
         val cleanTitle = MovieBoxDirectClient.cleanSearchTitle(rawTitle)
         if (cleanTitle.length < 2) return@withContext emptyList()
-        val matched = runCatching {
-            withTimeoutOrNull(2500L) {
+        val candidates = runCatching {
+            withTimeoutOrNull(3000L) {
                 movieBoxDirect.search(cleanTitle, 1, lang, safeMode = true)
             }.orEmpty()
-        }.getOrDefault(emptyList()).firstOrNull { it.id.all(Char::isDigit) }
-            ?: return@withContext emptyList()
+        }.getOrDefault(emptyList())
+            .filter { it.id.all(Char::isDigit) }
+            .take(3)
+
+        if (candidates.isEmpty()) return@withContext emptyList()
 
         val se = if (isMovie) 0 else season.coerceAtLeast(1)
         val ep = if (isMovie) 0 else episode.coerceAtLeast(1)
-        val pair = runCatching {
-            withTimeoutOrNull(2500L) {
-                movieBoxDirect.getStreams(matched.id, matched.detailPath, se, ep, lang)
-            }
-        }.getOrNull() ?: return@withContext emptyList()
 
-        val directCaps = pair.second.ifEmpty {
-            val streamId = pair.first.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
-            if (streamId.isNotBlank()) {
-                runCatching { movieBoxDirect.getCaptions(matched.id, streamId, matched.detailPath) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
+        for (matched in candidates) {
+            val pair = runCatching {
+                withTimeoutOrNull(2800L) {
+                    movieBoxDirect.getStreams(matched.id, matched.detailPath, se, ep, lang)
+                }
+            }.getOrNull() ?: continue
+
+            val directCaps = pair.second.ifEmpty {
+                val streamId = pair.first.firstOrNull { !it.id.startsWith("stream_") }?.id.orEmpty()
+                if (streamId.isNotBlank()) {
+                    runCatching { movieBoxDirect.getCaptions(matched.id, streamId, matched.detailPath) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+            if (directCaps.isNotEmpty()) {
+                return@withContext BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(directCaps)
             }
         }
-        BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(directCaps)
+        emptyList()
     }
 
     /**
      * Resolves missing subtitles (including cross-source MovieBox caption lookup for MLBD titles)
-     * and generates cached Bengali (বাংলা Auto) WebVTT subtitles if upstream lacks native Bengali.
+     * and generates cached Bengali (বাংলা Auto) WebVTT subtitles if upstream lacks verified Bengali.
      */
     suspend fun ensureBanglaCaptions(
         item: MediaItem,
@@ -1610,7 +1622,23 @@ class CinePulseApiClient(
         isMovie: Boolean,
         existingCaptions: List<CaptionTrack>,
         firstStreamId: String = ""
-    ): List<CaptionTrack> {
+    ): List<CaptionTrack> = ensureBanglaCaptionsDetailed(
+        item = item,
+        season = season,
+        episode = episode,
+        isMovie = isMovie,
+        existingCaptions = existingCaptions,
+        firstStreamId = firstStreamId
+    ).captions
+
+    suspend fun ensureBanglaCaptionsDetailed(
+        item: MediaItem,
+        season: Int,
+        episode: Int,
+        isMovie: Boolean,
+        existingCaptions: List<CaptionTrack>,
+        firstStreamId: String = ""
+    ): BanglaSubtitleResult {
         var working = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(existingCaptions)
         if (working.isEmpty() && firstStreamId.isNotBlank() && item.id.isNotBlank()) {
             working = runCatching {
@@ -1622,17 +1650,35 @@ class CinePulseApiClient(
                 findCrossSourceCaptionsByTitle(item.title, isMovie, season, episode)
             }.getOrDefault(emptyList())
         }
-        if (working.isEmpty()) return emptyList()
-        val dir = cacheDir ?: return working
+        if (working.isEmpty()) {
+            return BanglaSubtitleResult(
+                captions = emptyList(),
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "No subtitle source found for this title"
+            )
+        }
+        val dir = cacheDir ?: return BanglaSubtitleResult(
+            captions = working,
+            banglaTrack = BanglaSubtitleEngine.pickPreferredBanglaTrack(working),
+            translatedSuccess = false
+        )
         return runCatching {
-            BanglaSubtitleEngine.ensureBanglaSubtitle(
+            BanglaSubtitleEngine.ensureBanglaSubtitleDetailed(
                 cacheDir = dir,
                 captions = working,
                 mediaTitle = item.title,
                 season = season,
                 episode = episode
             )
-        }.getOrDefault(working)
+        }.getOrElse { err ->
+            BanglaSubtitleResult(
+                captions = working,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = err.localizedMessage
+            )
+        }
     }
 
     suspend fun getRelated(subjectId: String, safeMode: Boolean): List<MediaItem> {

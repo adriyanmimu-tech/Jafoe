@@ -191,6 +191,12 @@ internal fun CinedorPlayerControlsOverlay(
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
     onOpenAddSubtitle: () -> Unit = {},
+    onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
+    isTranslatingBangla: Boolean = false,
+    liveVoiceTranslateEnabled: Boolean = false,
+    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
+    onToggleLiveVoiceTranslate: () -> Unit = {},
+    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
     onEnterPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -776,13 +782,25 @@ internal fun CinedorPlayerControlsOverlay(
                             // Subtitles Quick Pill (always shown so user can turn on/off or add custom .srt/.vtt)
                             GlassTopPillButton(
                                 icon = CinedorIcons.ClosedCaption,
-                                label = "CC",
-                                active = selectedCaption != null,
+                                label = if (isTranslatingBangla) "বাংলা…" else "CC",
+                                active = selectedCaption != null || isTranslatingBangla,
                                 onClick = {
                                     interactionTick++
                                     settingsDrawerOpen = true
                                 },
                                 testTag = "player_caption_button"
+                            )
+
+                            // Live Voice-to-Bangla Quick Toggle
+                            GlassTopPillButton(
+                                icon = CinedorIcons.Mic,
+                                label = if (liveVoiceTranslateEnabled) "Live বাংলা" else "Voice→BN",
+                                active = liveVoiceTranslateEnabled,
+                                onClick = {
+                                    interactionTick++
+                                    onToggleLiveVoiceTranslate()
+                                },
+                                testTag = "player_live_voice_button"
                             )
                         }
 
@@ -1146,6 +1164,12 @@ internal fun CinedorPlayerControlsOverlay(
             onSelectStream = onSelectStream,
             onSelectCaption = onSelectCaption,
             onOpenAddSubtitle = onOpenAddSubtitle,
+            onTranslateCaptionToBangla = onTranslateCaptionToBangla,
+            isTranslatingBangla = isTranslatingBangla,
+            liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
+            liveVoiceSourceLanguage = liveVoiceSourceLanguage,
+            onToggleLiveVoiceTranslate = onToggleLiveVoiceTranslate,
+            onSelectVoiceSourceLanguage = onSelectVoiceSourceLanguage,
             onDismiss = {
                 settingsDrawerOpen = false
                 interactionTick++

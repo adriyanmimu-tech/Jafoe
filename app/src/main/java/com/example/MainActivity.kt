@@ -348,7 +348,13 @@ fun CinedorMainShell(
                         viewModel.addCustomSubtitleFile(subtitleContext, uri, name, tr)
                     },
                     onAddSubtitleUrl = { url, label, tr ->
-                        viewModel.addCustomSubtitleUrl(url, label, tr)
+                        viewModel.addCustomSubtitleUrl(subtitleContext, url, label, tr)
+                    },
+                    onAddSubtitleText = { rawText, label, tr ->
+                        viewModel.addCustomSubtitleText(subtitleContext, rawText, label, tr)
+                    },
+                    onTranslateCaptionToBangla = { track ->
+                        viewModel.translateCaptionToBangla(subtitleContext, track)
                     },
                     onSelectDub = { viewModel.switchDubLanguage(it) },
                     onDownloadStream = { viewModel.startOfflineDownload(it) },

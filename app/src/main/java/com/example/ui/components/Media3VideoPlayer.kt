@@ -446,22 +446,41 @@ private fun buildConfiguredMediaItem(
             capUrl.startsWith("file://", ignoreCase = true) ||
             capUrl.startsWith("content://", ignoreCase = true)
         if (isSupportedUri) {
+            val cleanPath = capUrl.substringBefore('?').substringBefore('#')
             val mime = when {
-                capUrl.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-                capUrl.contains(".ass", ignoreCase = true) ||
+                caption.id.startsWith("bn_auto_") ||
+                    cleanPath.endsWith(".vtt", ignoreCase = true) ||
+                    capUrl.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                cleanPath.endsWith(".ass", ignoreCase = true) ||
+                    cleanPath.endsWith(".ssa", ignoreCase = true) ||
+                    capUrl.contains(".ass", ignoreCase = true) ||
                     capUrl.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
             val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(capUrl))
                 .setMimeType(mime)
-                .setLanguage(caption.language)
+                .setLanguage(caption.language.ifBlank { "bn" })
                 .setLabel(caption.label)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                 .build()
             itemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
         }
     }
     return itemBuilder.build()
+}
+
+@OptIn(UnstableApi::class)
+private fun applyCaptionTrackSelection(player: ExoPlayer, caption: CaptionTrack?) {
+    val builder = player.trackSelectionParameters.buildUpon()
+    if (caption == null) {
+        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+    } else {
+        builder
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(caption.language.ifBlank { "bn" })
+            .setSelectUndeterminedTextLanguage(true)
+    }
+    player.trackSelectionParameters = builder.build()
 }
 
 @OptIn(UnstableApi::class)
@@ -479,6 +498,12 @@ fun CinePulseVideoPlayer(
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
     onOpenAddSubtitle: () -> Unit = {},
+    onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
+    isTranslatingBangla: Boolean = false,
+    liveVoiceTranslateEnabled: Boolean = false,
+    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
+    onToggleLiveVoiceTranslate: () -> Unit = {},
+    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
     onProgressUpdate: (positionMs: Long, durationMs: Long, force: Boolean) -> Unit,
     onStreamExhausted: (StreamOption, Int?) -> Boolean = { _, _ -> false },
     onRefreshStream: () -> Unit = {},
@@ -604,6 +629,7 @@ fun CinePulseVideoPlayer(
                 .setLoadControl(fastLoadControl)
                 .build()
                 .apply {
+                    applyCaptionTrackSelection(this, effectiveCaption)
                     setMediaItem(buildConfiguredMediaItem(activeProfile, stream, effectiveCaption))
                     val seekTarget = preservedPositionMs
                     if (seekTarget > 0L) {
@@ -618,8 +644,9 @@ fun CinePulseVideoPlayer(
 
     // In-place caption switching without tearing down ExoPlayer
     var initialCaptionBound by remember(exoPlayer) { mutableStateOf(false) }
-    LaunchedEffect(exoPlayer, effectiveCaption?.url) {
+    LaunchedEffect(exoPlayer, effectiveCaption?.url, effectiveCaption?.id) {
         val player = exoPlayer ?: return@LaunchedEffect
+        applyCaptionTrackSelection(player, effectiveCaption)
         if (!initialCaptionBound) {
             initialCaptionBound = true
             return@LaunchedEffect
@@ -1032,6 +1059,12 @@ fun CinePulseVideoPlayer(
                     onSelectCaption(track)
                 },
                 onOpenAddSubtitle = onOpenAddSubtitle,
+                onTranslateCaptionToBangla = onTranslateCaptionToBangla,
+                isTranslatingBangla = isTranslatingBangla,
+                liveVoiceTranslateEnabled = liveVoiceTranslateEnabled,
+                liveVoiceSourceLanguage = liveVoiceSourceLanguage,
+                onToggleLiveVoiceTranslate = onToggleLiveVoiceTranslate,
+                onSelectVoiceSourceLanguage = onSelectVoiceSourceLanguage,
                 onEnterPip = onEnterPip,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1204,8 +1237,22 @@ fun CinePulseVideoPlayer(
                 )
             }
         }
+
+            if (!isInPipMode && playbackError == null) {
+                LiveVoiceBanglaSubtitleOverlay(
+                    enabled = liveVoiceTranslateEnabled,
+                    sourceLanguage = liveVoiceSourceLanguage,
+                    isFullscreen = isFullscreen,
+                    onDisable = {
+                        if (liveVoiceTranslateEnabled) onToggleLiveVoiceTranslate()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = if (isFullscreen) 56.dp else 44.dp)
+                )
+            }
+        }
     }
-}
 
 /**
  * Genuine Chromium Blink HTML5 <video> fallback player.

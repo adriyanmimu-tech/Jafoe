@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.BrandSanitizer
 import com.example.data.model.CaptionTrack
 import com.example.data.model.StreamOption
+import com.example.data.remote.BanglaSubtitleEngine
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinemaGradientColors
@@ -441,6 +442,12 @@ internal fun SmartPlayerSettingsDrawer(
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
     onOpenAddSubtitle: () -> Unit = {},
+    onTranslateCaptionToBangla: (CaptionTrack) -> Unit = {},
+    isTranslatingBangla: Boolean = false,
+    liveVoiceTranslateEnabled: Boolean = false,
+    liveVoiceSourceLanguage: VoiceSourceLanguage = VoiceSourceLanguage.ENGLISH,
+    onToggleLiveVoiceTranslate: () -> Unit = {},
+    onSelectVoiceSourceLanguage: (VoiceSourceLanguage) -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -707,11 +714,15 @@ internal fun SmartPlayerSettingsDrawer(
                             }
                         }
 
-                        // 4. Subtitles (always accessible so user can attach custom .srt/.vtt files or URLs)
+                        // 4. Subtitles (Auto Bangla, Manual Add, Translate Track, & Live Voice -> Bangla)
                         SettingsSectionHeader(
                             icon = CinedorIcons.ClosedCaption,
-                            title = "Subtitles",
-                            badge = selectedCaption?.label ?: "Off"
+                            title = "Subtitles (বাংলা)",
+                            badge = when {
+                                isTranslatingBangla -> "বাংলা হচ্ছে…"
+                                selectedCaption != null -> selectedCaption.label
+                                else -> "Off"
+                            }
                         )
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -727,6 +738,17 @@ internal fun SmartPlayerSettingsDrawer(
                                     }
                                 )
                             }
+                            val canTranslateSelected = selectedCaption != null &&
+                                !BanglaSubtitleEngine.isVerifiedAutoBanglaTrack(selectedCaption)
+                            if (canTranslateSelected && selectedCaption != null) {
+                                item {
+                                    SmartSettingPill(
+                                        text = "→ বাংলা অনুবাদ",
+                                        selected = isTranslatingBangla,
+                                        onClick = { onTranslateCaptionToBangla(selectedCaption) }
+                                    )
+                                }
+                            }
                             item {
                                 SmartSettingPill(
                                     text = "Off",
@@ -739,6 +761,32 @@ internal fun SmartPlayerSettingsDrawer(
                                     text = track.label,
                                     selected = selectedCaption?.url == track.url,
                                     onClick = { onSelectCaption(track) }
+                                )
+                            }
+                        }
+
+                        // Live Voice / Spoken Dialogue -> Bangla Subtitle
+                        SettingsSectionHeader(
+                            icon = CinedorIcons.Mic,
+                            title = "কথা → বাংলা (Live)",
+                            badge = if (liveVoiceTranslateEnabled) "ON • ${liveVoiceSourceLanguage.shortLabel}" else "Off"
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            item {
+                                SmartSettingPill(
+                                    text = if (liveVoiceTranslateEnabled) "Stop Live" else "Start Live",
+                                    selected = liveVoiceTranslateEnabled,
+                                    onClick = onToggleLiveVoiceTranslate
+                                )
+                            }
+                            items(VoiceSourceLanguage.entries) { lang ->
+                                SmartSettingPill(
+                                    text = lang.shortLabel,
+                                    selected = liveVoiceSourceLanguage == lang,
+                                    onClick = { onSelectVoiceSourceLanguage(lang) }
                                 )
                             }
                         }

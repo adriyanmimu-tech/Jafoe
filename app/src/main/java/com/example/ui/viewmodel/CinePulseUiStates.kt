@@ -76,6 +76,8 @@ data class DetailUiState(
     val failedStreamUrls: Set<String> = emptySet(),
     val captions: List<CaptionTrack> = emptyList(),
     val selectedCaption: CaptionTrack? = null,
+    val isTranslatingBangla: Boolean = false,
+    val subtitleStatusMessage: String? = null,
     val isStreamLoading: Boolean = false,
     val streamError: String? = null,
     val resumePositionMs: Long = 0L

@@ -7,38 +7,62 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+data class BanglaSubtitleResult(
+    val captions: List<CaptionTrack>,
+    val banglaTrack: CaptionTrack?,
+    val translatedSuccess: Boolean,
+    val translatedCueCount: Int = 0,
+    val totalCueCount: Int = 0,
+    val errorMessage: String? = null
+)
+
 /**
- * Resolves, prioritizes, and auto-generates Bengali (বাংলা) WebVTT subtitle tracks
- * when upstream movie/series streams only supply English or non-Bengali captions.
+ * Resolves, validates, and auto-generates Bengali (বাংলা) WebVTT subtitle tracks
+ * from any source language (English, Turkish, Hindi, Korean, Japanese, Arabic, etc.)
+ * in .srt, .vtt, .ass/.ssa, or plain dialogue text formats.
  */
 object BanglaSubtitleEngine {
 
     private const val TAG = "BanglaSubEngine"
+    private const val CACHE_VERSION = "v2"
+    private const val AUTO_ID_PREFIX = "bn_auto_v2_"
+
+    private val bengaliScriptRegex = Regex("[\u0980-\u09FF]")
+    private val latinOrForeignLetterRegex = Regex("[\\p{L}]")
+    private val livePhraseCache = ConcurrentHashMap<String, String>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
 
-    private data class SubtitleCue(
+    internal data class SubtitleCue(
         val startVtt: String,
         val endVtt: String,
         val text: String
     )
+
+    fun hasBengaliScript(text: String): Boolean = bengaliScriptRegex.containsMatchIn(text)
+
+    fun isVerifiedAutoBanglaTrack(track: CaptionTrack): Boolean =
+        track.id.startsWith(AUTO_ID_PREFIX)
 
     fun isBengaliTrack(track: CaptionTrack): Boolean {
         val lang = track.language.trim().lowercase()
@@ -52,7 +76,8 @@ object BanglaSubtitleEngine {
             "bengali" in label ||
             "bangla" in label ||
             "বাংলা" in track.label ||
-            track.id.startsWith("bn_auto_")
+            track.id.startsWith("bn_auto_") ||
+            track.id.startsWith(AUTO_ID_PREFIX)
     }
 
     fun isEnglishTrack(track: CaptionTrack): Boolean {
@@ -70,96 +95,390 @@ object BanglaSubtitleEngine {
             .filter { it.url.isNotBlank() }
             .distinctBy { it.url }
             .sortedWith(
-                compareByDescending<CaptionTrack> { isBengaliTrack(it) && !it.id.startsWith("bn_auto_") }
+                compareByDescending<CaptionTrack> {
+                    isBengaliTrack(it) && !it.id.startsWith("bn_auto_") && !it.id.startsWith(AUTO_ID_PREFIX)
+                }
                     .thenByDescending { isBengaliTrack(it) }
                     .thenByDescending { isEnglishTrack(it) }
             )
     }
 
     fun pickPreferredBanglaTrack(captions: List<CaptionTrack>): CaptionTrack? {
-        return captions.firstOrNull { isBengaliTrack(it) && !it.id.startsWith("bn_auto_") }
+        return captions.firstOrNull { isVerifiedAutoBanglaTrack(it) }
+            ?: captions.firstOrNull {
+                isBengaliTrack(it) && !it.id.startsWith("bn_auto_") && !it.id.startsWith(AUTO_ID_PREFIX)
+            }
             ?: captions.firstOrNull { isBengaliTrack(it) }
     }
 
-    /**
-     * Ensures a Bengali subtitle track is included in the returned list whenever possible:
-     * 1) Keeps & promotes native Bengali tracks if already present.
-     * 2) Otherwise translates the best available English (or first valid) .srt/.vtt caption track
-     *    into cached local WebVTT (`বাংলা (Auto)`) preserving exact timestamps.
-     */
+    internal fun isActuallyBengaliSubtitle(cues: List<SubtitleCue>): Boolean {
+        if (cues.isEmpty()) return false
+        val letterCues = cues.filter { latinOrForeignLetterRegex.containsMatchIn(it.text) }
+        val pool = if (letterCues.isNotEmpty()) letterCues else cues
+        val bnCount = pool.count { hasBengaliScript(it.text) }
+        val ratio = bnCount.toFloat() / pool.size.toFloat()
+        return bnCount >= 3 && ratio >= 0.65f
+    }
+
     suspend fun ensureBanglaSubtitle(
         cacheDir: File,
         captions: List<CaptionTrack>,
         mediaTitle: String,
         season: Int,
         episode: Int
-    ): List<CaptionTrack> = withContext(Dispatchers.IO) {
+    ): List<CaptionTrack> {
+        return ensureBanglaSubtitleDetailed(
+            cacheDir = cacheDir,
+            captions = captions,
+            mediaTitle = mediaTitle,
+            season = season,
+            episode = episode
+        ).captions
+    }
+
+    suspend fun ensureBanglaSubtitleDetailed(
+        cacheDir: File,
+        captions: List<CaptionTrack>,
+        mediaTitle: String,
+        season: Int,
+        episode: Int,
+        forceTranslate: Boolean = false
+    ): BanglaSubtitleResult = withContext(Dispatchers.IO) {
         val ordered = orderCaptionsWithBengaliFirst(captions)
-        if (ordered.any { isBengaliTrack(it) }) {
-            return@withContext ordered
+        if (ordered.isEmpty()) {
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "No subtitle tracks available"
+            )
         }
 
-        val sourceTrack = ordered.firstOrNull { isEnglishTrack(it) }
-            ?: ordered.firstOrNull()
-            ?: return@withContext ordered
+        // Fast return if we already have a verified v2 auto-translated Bangla track in memory
+        if (!forceTranslate) {
+            val verifiedAuto = ordered.firstOrNull { isVerifiedAutoBanglaTrack(it) }
+            if (verifiedAuto != null) {
+                return@withContext BanglaSubtitleResult(
+                    captions = ordered,
+                    banglaTrack = verifiedAuto,
+                    translatedSuccess = true
+                )
+            }
+        }
 
-        val key = sha256Short("${sourceTrack.url}|$mediaTitle|$season|$episode")
         val subDir = File(cacheDir, "subs_bn").apply { mkdirs() }
-        val cachedVtt = File(subDir, "$key.vtt")
 
-        if (cachedVtt.exists() && cachedVtt.length() > 32L) {
-            val bnTrack = CaptionTrack(
-                id = "bn_auto_$key",
-                language = "bn",
-                label = "বাংলা (Auto)",
-                url = Uri.fromFile(cachedVtt).toString()
+        // Check if an upstream/custom track claiming to be Bengali is ACTUALLY in Bengali script (>= 65% cues)
+        if (!forceTranslate) {
+            val claimedBangla = ordered.firstOrNull { isBengaliTrack(it) }
+            if (claimedBangla != null) {
+                val rawClaimed = runCatching { downloadText(claimedBangla.url) }.getOrNull().orEmpty()
+                val claimedCues = if (rawClaimed.isNotBlank()) parseSubtitleCues(rawClaimed) else emptyList()
+                if (isActuallyBengaliSubtitle(claimedCues)) {
+                    // Convert non-VTT native Bangla files (.srt/.ass) to clean UTF-8 WebVTT for crisp Media3 rendering
+                    val isAlreadyVtt = claimedBangla.url.substringBefore('?').endsWith(".vtt", ignoreCase = true) &&
+                        rawClaimed.trimStart('\uFEFF').startsWith("WEBVTT", ignoreCase = true)
+                    if (isAlreadyVtt) {
+                        return@withContext BanglaSubtitleResult(
+                            captions = ordered,
+                            banglaTrack = claimedBangla,
+                            translatedSuccess = true,
+                            translatedCueCount = claimedCues.size,
+                            totalCueCount = claimedCues.size
+                        )
+                    }
+                    val nativeKey = sha256Short("native_${CACHE_VERSION}_${claimedBangla.url}|$mediaTitle|$season|$episode")
+                    val nativeVttFile = File(subDir, "$nativeKey.vtt")
+                    val written = writeVttAtomic(nativeVttFile, buildWebVtt(claimedCues))
+                    val finalTrack = if (written) {
+                        claimedBangla.copy(
+                            id = "${AUTO_ID_PREFIX}nat_$nativeKey",
+                            language = "bn",
+                            label = if ("বাংলা" in claimedBangla.label) claimedBangla.label else "বাংলা • ${claimedBangla.label}".take(28),
+                            url = Uri.fromFile(nativeVttFile).toString()
+                        )
+                    } else {
+                        claimedBangla
+                    }
+                    val updatedList = listOf(finalTrack) + ordered.filterNot { it.url == claimedBangla.url }
+                    return@withContext BanglaSubtitleResult(
+                        captions = updatedList,
+                        banglaTrack = finalTrack,
+                        translatedSuccess = true,
+                        translatedCueCount = claimedCues.size,
+                        totalCueCount = claimedCues.size
+                    )
+                }
+                // Otherwise: claimed track was NOT genuinely Bengali (e.g. had 1 Bangla watermark line + English/Turkish dialogue)!
+                // Fall through and translate it!
+            }
+        }
+
+        // Select best source track to translate
+        val sourceTrack = ordered.firstOrNull { isEnglishTrack(it) }
+            ?: ordered.firstOrNull { !isBengaliTrack(it) }
+            ?: ordered.firstOrNull()
+            ?: return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "No valid subtitle source track found"
             )
-            return@withContext listOf(bnTrack) + ordered
+
+        val key = sha256Short("${CACHE_VERSION}_${sourceTrack.url}|$mediaTitle|$season|$episode")
+        val cachedVtt = File(subDir, "${CACHE_VERSION}_$key.vtt")
+
+        if (!forceTranslate && cachedVtt.exists() && cachedVtt.length() > 32L) {
+            val cachedRaw = runCatching { cachedVtt.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            val cachedCues = parseSubtitleCues(cachedRaw)
+            if (isActuallyBengaliSubtitle(cachedCues)) {
+                val bnTrack = CaptionTrack(
+                    id = "$AUTO_ID_PREFIX$key",
+                    language = "bn",
+                    label = "বাংলা (Auto)",
+                    url = Uri.fromFile(cachedVtt).toString()
+                )
+                return@withContext BanglaSubtitleResult(
+                    captions = listOf(bnTrack) + ordered,
+                    banglaTrack = bnTrack,
+                    translatedSuccess = true,
+                    translatedCueCount = cachedCues.count { hasBengaliScript(it.text) },
+                    totalCueCount = cachedCues.size
+                )
+            } else {
+                // Evict stale or untranslated cache file
+                runCatching { cachedVtt.delete() }
+            }
         }
 
         val rawSubtitle = runCatching { downloadText(sourceTrack.url) }.getOrNull().orEmpty()
-        if (rawSubtitle.isBlank()) return@withContext ordered
-
-        // If the attached/custom subtitle file already contains Bengali script, keep it directly as native Bangla
-        val bengaliCharCount = Regex("[\u0980-\u09FF]").findAll(rawSubtitle.take(3000)).count()
-        if (bengaliCharCount >= 5) {
-            val nativeBn = sourceTrack.copy(
-                language = "bn",
-                label = if ("বাংলা" in sourceTrack.label || "bn" in sourceTrack.label.lowercase()) {
-                    sourceTrack.label
-                } else {
-                    "বাংলা • ${sourceTrack.label}".take(28)
-                }
+        if (rawSubtitle.isBlank()) {
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "Could not download subtitle file"
             )
-            return@withContext listOf(nativeBn) + ordered.filterNot { it.url == sourceTrack.url }
         }
 
         val cues = parseSubtitleCues(rawSubtitle)
-        if (cues.isEmpty()) return@withContext ordered
+        if (cues.isEmpty()) {
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "Unsupported or empty subtitle format"
+            )
+        }
+
+        // If the file is already genuinely Bengali (>= 65% of cues), convert to clean VTT & keep without re-translating
+        if (!forceTranslate && isActuallyBengaliSubtitle(cues)) {
+            val vttContent = buildWebVtt(cues)
+            val written = writeVttAtomic(cachedVtt, vttContent)
+            val nativeLabel = if ("বাংলা" in sourceTrack.label) {
+                sourceTrack.label
+            } else {
+                "বাংলা • ${sourceTrack.label}".take(28)
+            }
+            val nativeBn = sourceTrack.copy(
+                id = "${AUTO_ID_PREFIX}nat_$key",
+                language = "bn",
+                label = nativeLabel,
+                url = if (written) Uri.fromFile(cachedVtt).toString() else sourceTrack.url
+            )
+            return@withContext BanglaSubtitleResult(
+                captions = listOf(nativeBn) + ordered.filterNot { it.url == sourceTrack.url },
+                banglaTrack = nativeBn,
+                translatedSuccess = true,
+                translatedCueCount = cues.size,
+                totalCueCount = cues.size
+            )
+        }
 
         val translatedCues = runCatching { translateCuesToBengali(cues) }.getOrNull()
-            ?: return@withContext ordered
+        if (translatedCues == null) {
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                totalCueCount = cues.size,
+                errorMessage = "Bangla translation timed out or failed"
+            )
+        }
+
+        val bnCueCount = translatedCues.count { hasBengaliScript(it.text) }
+        val translatableCount = cues.count { !hasBengaliScript(it.text) && latinOrForeignLetterRegex.containsMatchIn(it.text) }
+        if (translatableCount > 0 && bnCueCount == 0) {
+            // Never poison cache or label English text as Bangla when translation completely failed!
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                translatedCueCount = 0,
+                totalCueCount = cues.size,
+                errorMessage = "Translation failed — check internet connection and retry"
+            )
+        }
 
         val vttContent = buildWebVtt(translatedCues)
-        if (vttContent.length <= 32) return@withContext ordered
-
-        runCatching {
-            val tmp = File(subDir, "$key.vtt.tmp")
-            tmp.writeText(vttContent, Charsets.UTF_8)
-            if (cachedVtt.exists()) cachedVtt.delete()
-            tmp.renameTo(cachedVtt)
-        }.onFailure {
-            Log.w(TAG, "Failed writing cached Bangla VTT: ${it.message}")
-            return@withContext ordered
+        if (vttContent.length <= 32 || !writeVttAtomic(cachedVtt, vttContent)) {
+            return@withContext BanglaSubtitleResult(
+                captions = ordered,
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "Failed to save translated Bangla subtitle"
+            )
         }
 
         val bnTrack = CaptionTrack(
-            id = "bn_auto_$key",
+            id = "$AUTO_ID_PREFIX$key",
             language = "bn",
             label = "বাংলা (Auto)",
             url = Uri.fromFile(cachedVtt).toString()
         )
-        listOf(bnTrack) + ordered
+        // Strip misleading "বাংলা" prefix from original non-Bangla source track if it had one
+        val cleanedOrdered = ordered.map { tr ->
+            if (tr.url == sourceTrack.url && isBengaliTrack(tr) && !isVerifiedAutoBanglaTrack(tr)) {
+                tr.copy(language = "und", label = tr.label.removePrefix("বাংলা • ").ifBlank { "Original" })
+            } else {
+                tr
+            }
+        }
+        BanglaSubtitleResult(
+            captions = listOf(bnTrack) + cleanedOrdered,
+            banglaTrack = bnTrack,
+            translatedSuccess = true,
+            translatedCueCount = bnCueCount,
+            totalCueCount = cues.size
+        )
+    }
+
+    /**
+     * Converts pasted dialogue lines OR raw .srt/.vtt/.ass text into a playable WebVTT track,
+     * translating non-Bangla lines to Bengali when [translateToBangla] is true.
+     */
+    suspend fun createTrackFromDialogueText(
+        cacheDir: File,
+        rawText: String,
+        label: String,
+        translateToBangla: Boolean
+    ): BanglaSubtitleResult = withContext(Dispatchers.IO) {
+        val cleaned = rawText.trim()
+        if (cleaned.isBlank()) {
+            return@withContext BanglaSubtitleResult(
+                captions = emptyList(),
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "Enter dialogue or subtitle text"
+            )
+        }
+
+        val parsedCues = parseSubtitleCues(cleaned)
+        val cues = if (parsedCues.isNotEmpty()) {
+            parsedCues
+        } else {
+            // Plain dialogue lines: split by line and assign sequential 4-second timing slots
+            val lines = cleaned.lines().map { it.trim() }.filter { it.isNotBlank() }
+            lines.mapIndexed { idx, line ->
+                val startSec = idx * 4L
+                val endSec = startSec + 4L
+                SubtitleCue(
+                    startVtt = formatSecondsAsVtt(startSec),
+                    endVtt = formatSecondsAsVtt(endSec),
+                    text = line
+                )
+            }
+        }
+
+        if (cues.isEmpty()) {
+            return@withContext BanglaSubtitleResult(
+                captions = emptyList(),
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "No valid dialogue lines found"
+            )
+        }
+
+        val finalCues = if (translateToBangla && !isActuallyBengaliSubtitle(cues)) {
+            runCatching { translateCuesToBengali(cues) }.getOrDefault(cues)
+        } else {
+            cues
+        }
+
+        val bnCount = finalCues.count { hasBengaliScript(it.text) }
+        if (translateToBangla && bnCount == 0 && finalCues.any { latinOrForeignLetterRegex.containsMatchIn(it.text) }) {
+            return@withContext BanglaSubtitleResult(
+                captions = emptyList(),
+                banglaTrack = null,
+                translatedSuccess = false,
+                totalCueCount = cues.size,
+                errorMessage = "Translation failed — check internet connection"
+            )
+        }
+
+        val subDir = File(cacheDir, "subs_bn").apply { mkdirs() }
+        val key = sha256Short("text_${CACHE_VERSION}_${System.currentTimeMillis()}_${cleaned.take(80)}")
+        val outFile = File(subDir, "txt_$key.vtt")
+        val vttContent = buildWebVtt(finalCues)
+        if (!writeVttAtomic(outFile, vttContent)) {
+            return@withContext BanglaSubtitleResult(
+                captions = emptyList(),
+                banglaTrack = null,
+                translatedSuccess = false,
+                errorMessage = "Unable to write subtitle file"
+            )
+        }
+
+        val isBn = bnCount > 0 || !translateToBangla
+        val track = CaptionTrack(
+            id = if (translateToBangla || isActuallyBengaliSubtitle(finalCues)) "${AUTO_ID_PREFIX}txt_$key" else "custom_txt_$key",
+            language = if (isBn) "bn" else "und",
+            label = label.trim().ifBlank { if (translateToBangla) "বাংলা (Translated)" else "Custom Text" }.take(28),
+            url = Uri.fromFile(outFile).toString()
+        )
+        BanglaSubtitleResult(
+            captions = listOf(track),
+            banglaTrack = track,
+            translatedSuccess = true,
+            translatedCueCount = bnCount,
+            totalCueCount = finalCues.size
+        )
+    }
+
+    /**
+     * Fast single-phrase translation to Bengali (used for real-time voice/speech subtitles).
+     */
+    suspend fun translateTextToBengali(text: String): String = withContext(Dispatchers.IO) {
+        val clean = text.trim()
+        if (clean.isBlank()) return@withContext ""
+        if (hasBengaliScript(clean) && !Regex("[A-Za-z]").containsMatchIn(clean)) {
+            return@withContext clean
+        }
+        livePhraseCache[clean]?.let { return@withContext it }
+
+        val translated = runCatching { callGoogleTranslateWithRetry(clean) }.getOrNull().orEmpty().trim()
+        if (translated.isNotBlank() && hasBengaliScript(translated)) {
+            if (livePhraseCache.size > 300) {
+                livePhraseCache.clear()
+            }
+            livePhraseCache[clean] = translated
+            translated
+        } else {
+            translated.ifBlank { clean }
+        }
+    }
+
+    private fun writeVttAtomic(target: File, content: String): Boolean {
+        return runCatching {
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(content, Charsets.UTF_8)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
+            target.exists() && target.length() > 20L
+        }.getOrDefault(false)
     }
 
     private fun downloadText(url: String): String {
@@ -179,14 +498,23 @@ object BanglaSubtitleEngine {
         }
     }
 
-    private fun parseSubtitleCues(raw: String): List<SubtitleCue> {
+    internal fun parseSubtitleCues(raw: String): List<SubtitleCue> {
         val normalized = raw.removePrefix("\uFEFF")
             .replace("\r\n", "\n")
             .replace('\r', '\n')
+
+        // Detect ASS / SSA format
+        if (normalized.contains("\nDialogue:", ignoreCase = true) ||
+            normalized.trimStart().startsWith("[Script Info]", ignoreCase = true)
+        ) {
+            val assCues = parseAssCues(normalized)
+            if (assCues.isNotEmpty()) return assCues
+        }
+
         val blocks = normalized.split(Regex("\n{2,}"))
         val cues = ArrayList<SubtitleCue>(blocks.size)
         val timeRegex = Regex(
-            "^((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})\\s*-->\\s*((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})"
+            "^((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[.,]\\d{2,3})\\s*-->\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2}[.,]\\d{2,3})"
         )
 
         for (block in blocks) {
@@ -211,11 +539,7 @@ object BanglaSubtitleEngine {
 
             val startVtt = normalizeVttTimestamp(match.groupValues[1])
             val endVtt = normalizeVttTimestamp(match.groupValues[2])
-            val text = lines.subList(timeIdx + 1, lines.size)
-                .joinToString("\n")
-                .replace(Regex("<[^>]+>"), "")
-                .replace(Regex("\\{\\\\[^}]*\\}"), "")
-                .trim()
+            val text = cleanCueText(lines.subList(timeIdx + 1, lines.size).joinToString("\n"))
             if (text.isNotBlank()) {
                 cues.add(SubtitleCue(startVtt = startVtt, endVtt = endVtt, text = text))
             }
@@ -223,23 +547,95 @@ object BanglaSubtitleEngine {
         return cues
     }
 
+    private fun parseAssCues(normalized: String): List<SubtitleCue> {
+        val cues = ArrayList<SubtitleCue>()
+        for (rawLine in normalized.lineSequence()) {
+            val trimmed = rawLine.trim()
+            if (!trimmed.startsWith("Dialogue:", ignoreCase = true)) continue
+            val payload = trimmed.substringAfter(':').trimStart()
+            // Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
+            val parts = payload.split(',', limit = 10)
+            if (parts.size < 10) continue
+            val startRaw = parts[1].trim()
+            val endRaw = parts[2].trim()
+            val textRaw = parts[9]
+                .replace("\\N", "\n")
+                .replace("\\n", "\n")
+                .replace("\\h", " ")
+            val text = cleanCueText(textRaw)
+            if (text.isNotBlank()) {
+                cues.add(
+                    SubtitleCue(
+                        startVtt = normalizeAssTimestamp(startRaw),
+                        endVtt = normalizeAssTimestamp(endRaw),
+                        text = text
+                    )
+                )
+            }
+        }
+        return cues
+    }
+
+    private fun cleanCueText(raw: String): String {
+        return raw
+            .replace(Regex("<[^>]+>"), "")
+            .replace(Regex("\\{[^}]*\\}"), "")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .trim()
+    }
+
     private fun normalizeVttTimestamp(raw: String): String {
         val dotted = raw.replace(',', '.')
-        val parts = dotted.split(':')
+        val mainAndMs = dotted.split('.')
+        val msPart = (mainAndMs.getOrNull(1) ?: "000").padEnd(3, '0').take(3)
+        val parts = mainAndMs[0].split(':')
         return when (parts.size) {
-            2 -> "00:${parts[0].padStart(2, '0')}:${parts[1]}"
-            else -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2]}"
+            2 -> "00:${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}.$msPart"
+            else -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2].padStart(2, '0')}.$msPart"
         }
     }
 
+    private fun normalizeAssTimestamp(raw: String): String {
+        val mainAndCs = raw.replace(',', '.').split('.')
+        val cs = mainAndCs.getOrNull(1)?.take(3)?.padEnd(3, '0') ?: "000"
+        val parts = mainAndCs[0].split(':')
+        return when (parts.size) {
+            2 -> "00:${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}.$cs"
+            else -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${parts[2].padStart(2, '0')}.$cs"
+        }
+    }
+
+    private fun formatSecondsAsVtt(totalSec: Long): String {
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return String.format("%02d:%02d:%02d.000", h, m, s)
+    }
+
     private suspend fun translateCuesToBengali(cues: List<SubtitleCue>): List<SubtitleCue> = coroutineScope {
+        val resultTexts = MutableList(cues.size) { cues[it].text }
+
+        // Only translate cues that don't already have Bengali script and contain translatable letters
+        val pendingIndices = cues.indices.filter { idx ->
+            val txt = cues[idx].text
+            !hasBengaliScript(txt) && latinOrForeignLetterRegex.containsMatchIn(txt)
+        }
+        if (pendingIndices.isEmpty()) return@coroutineScope cues
+
         val batches = mutableListOf<List<IndexedValue<SubtitleCue>>>()
         var current = mutableListOf<IndexedValue<SubtitleCue>>()
         var charBudget = 0
 
-        for ((idx, cue) in cues.withIndex()) {
+        for (idx in pendingIndices) {
+            val cue = cues[idx]
             val itemCost = cue.text.length + 14
-            if (current.isNotEmpty() && (current.size >= 18 || charBudget + itemCost > 1250)) {
+            if (current.isNotEmpty() && (current.size >= 10 || charBudget + itemCost > 850)) {
                 batches.add(current)
                 current = mutableListOf()
                 charBudget = 0
@@ -249,13 +645,11 @@ object BanglaSubtitleEngine {
         }
         if (current.isNotEmpty()) batches.add(current)
 
-        val semaphore = Semaphore(3)
-        val resultTexts = MutableList(cues.size) { cues[it].text }
-
+        val semaphore = Semaphore(2)
         batches.map { batch ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val translatedMap = translateBatch(batch)
+                    val translatedMap = translateBatchRobust(batch)
                     translatedMap.forEach { (idx, bnText) ->
                         if (bnText.isNotBlank()) {
                             resultTexts[idx] = bnText
@@ -270,20 +664,49 @@ object BanglaSubtitleEngine {
         }
     }
 
-    private fun translateBatch(batch: List<IndexedValue<SubtitleCue>>): Map<Int, String> {
+    private suspend fun translateBatchRobust(batch: List<IndexedValue<SubtitleCue>>): Map<Int, String> {
         if (batch.isEmpty()) return emptyMap()
         if (batch.size == 1) {
             val only = batch.first()
-            val tr = callGoogleTranslate(only.value.text)
+            val tr = callGoogleTranslateWithRetry(only.value.text)
             return if (tr.isNotBlank()) mapOf(only.index to tr) else emptyMap()
         }
 
-        // Tag each cue with an unmistakable numeric token; parse both ASCII and Bengali digits back cleanly
         val joined = batch.joinToString("\n") { "@@${it.index}@@ ${it.value.text.replace('\n', ' ')}" }
-        val translated = callGoogleTranslate(joined)
-        if (translated.isBlank()) return emptyMap()
+        val translated = callGoogleTranslateWithRetry(joined)
+        val parsed = if (translated.isNotBlank()) parseMarkedBatch(translated) else emptyMap()
 
-        val markerRegex = Regex("@@\\s*([0-9\u09E6-\u09EF]+)\\s*@@")
+        // Find any cues whose marker was lost OR that did not receive Bengali output
+        val missing = batch.filter { item ->
+            val got = parsed[item.index]
+            got.isNullOrBlank() || (!hasBengaliScript(got) && latinOrForeignLetterRegex.containsMatchIn(item.value.text))
+        }
+
+        if (missing.isEmpty() || parsed.size >= (batch.size * 0.85f)) {
+            if (missing.isEmpty()) return parsed
+        }
+
+        val combined = LinkedHashMap<Int, String>(parsed)
+        if (missing.size == batch.size && batch.size > 3) {
+            // Split into small chunks of 3 cues and retry
+            for (sub in batch.chunked(3)) {
+                val subRes = translateBatchRobust(sub)
+                combined.putAll(subRes)
+            }
+        } else {
+            // Translate missing cues individually so nothing slips through in English
+            for (item in missing.take(batch.size)) {
+                val single = callGoogleTranslateWithRetry(item.value.text.replace('\n', ' '))
+                if (single.isNotBlank()) {
+                    combined[item.index] = single
+                }
+            }
+        }
+        return combined
+    }
+
+    internal fun parseMarkedBatch(translated: String): Map<Int, String> {
+        val markerRegex = Regex("@\\s*@\\s*([0-9\u09E6-\u09EF]+)\\s*@\\s*@")
         val matches = markerRegex.findAll(translated).toList()
         if (matches.isEmpty()) return emptyMap()
 
@@ -316,24 +739,58 @@ object BanglaSubtitleEngine {
         return sb.toString()
     }
 
-    private fun callGoogleTranslate(text: String): String {
-        val url = "https://translate.googleapis.com/translate_a/single"
-            .toHttpUrl()
-            .newBuilder()
-            .addQueryParameter("client", "gtx")
-            .addQueryParameter("sl", "auto")
-            .addQueryParameter("tl", "bn")
-            .addQueryParameter("dt", "t")
-            .addQueryParameter("q", text)
-            .build()
+    private suspend fun callGoogleTranslateWithRetry(text: String): String {
+        var lastResult = ""
+        for (attempt in 0..2) {
+            if (attempt > 0) {
+                delay(350L * attempt)
+            }
+            lastResult = runCatching { callGoogleTranslate(text, usePost = attempt == 0) }
+                .getOrDefault("")
+            if (lastResult.isNotBlank()) return lastResult
+        }
+        return lastResult
+    }
 
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
-            .build()
+    private fun callGoogleTranslate(text: String, usePost: Boolean = true): String {
+        val req = if (usePost) {
+            val url = "https://translate.googleapis.com/translate_a/single"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("client", "gtx")
+                .addQueryParameter("sl", "auto")
+                .addQueryParameter("tl", "bn")
+                .addQueryParameter("dt", "t")
+                .build()
+            val body = FormBody.Builder()
+                .add("q", text)
+                .build()
+            Request.Builder()
+                .url(url)
+                .post(body)
+                .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+                .build()
+        } else {
+            val url = "https://translate.googleapis.com/translate_a/single"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("client", "gtx")
+                .addQueryParameter("sl", "auto")
+                .addQueryParameter("tl", "bn")
+                .addQueryParameter("dt", "t")
+                .addQueryParameter("q", text)
+                .build()
+            Request.Builder()
+                .url(url)
+                .header("User-Agent", MovieBoxDirectClient.CHROME_USER_AGENT)
+                .build()
+        }
 
         client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) return ""
+            if (!res.isSuccessful) {
+                Log.w(TAG, "Translate HTTP ${res.code} (post=$usePost)")
+                return ""
+            }
             val body = res.body?.string().orEmpty()
             val arr = runCatching { JSONArray(body) }.getOrNull() ?: return ""
             val sentences = arr.optJSONArray(0) ?: return ""
@@ -346,7 +803,7 @@ object BanglaSubtitleEngine {
         }
     }
 
-    private fun buildWebVtt(cues: List<SubtitleCue>): String {
+    internal fun buildWebVtt(cues: List<SubtitleCue>): String {
         val sb = StringBuilder(cues.size * 48)
         sb.append("WEBVTT\n\n")
         for (cue in cues) {

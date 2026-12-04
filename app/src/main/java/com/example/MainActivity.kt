@@ -328,6 +328,7 @@ fun CinedorMainShell(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { innerPadding ->
+            val subtitleContext = androidx.compose.ui.platform.LocalContext.current
             Box(modifier = Modifier.padding(innerPadding)) {
                 DetailPlayerScreen(
                     state = detailState,
@@ -343,6 +344,12 @@ fun CinedorMainShell(
                     onSelectEpisode = { se, ep -> viewModel.selectEpisode(se, ep) },
                     onSelectStream = { viewModel.selectStreamOption(it) },
                     onSelectCaption = { viewModel.selectCaptionTrack(it) },
+                    onAddSubtitleFile = { uri, name, tr ->
+                        viewModel.addCustomSubtitleFile(subtitleContext, uri, name, tr)
+                    },
+                    onAddSubtitleUrl = { url, label, tr ->
+                        viewModel.addCustomSubtitleUrl(url, label, tr)
+                    },
                     onSelectDub = { viewModel.switchDubLanguage(it) },
                     onDownloadStream = { viewModel.startOfflineDownload(it) },
                     onPlayOffline = { viewModel.openOfflineDownload(it) },

@@ -190,6 +190,7 @@ internal fun CinedorPlayerControlsOverlay(
     onToggleFullscreen: () -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onOpenAddSubtitle: () -> Unit = {},
     onEnterPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -772,19 +773,17 @@ internal fun CinedorPlayerControlsOverlay(
                                 testTag = "player_speed_button"
                             )
 
-                            // Subtitles Quick Pill if captions available
-                            if (captions.isNotEmpty()) {
-                                GlassTopPillButton(
-                                    icon = CinedorIcons.ClosedCaption,
-                                    label = "CC",
-                                    active = selectedCaption != null,
-                                    onClick = {
-                                        interactionTick++
-                                        settingsDrawerOpen = true
-                                    },
-                                    testTag = "player_caption_button"
-                                )
-                            }
+                            // Subtitles Quick Pill (always shown so user can turn on/off or add custom .srt/.vtt)
+                            GlassTopPillButton(
+                                icon = CinedorIcons.ClosedCaption,
+                                label = "CC",
+                                active = selectedCaption != null,
+                                onClick = {
+                                    interactionTick++
+                                    settingsDrawerOpen = true
+                                },
+                                testTag = "player_caption_button"
+                            )
                         }
 
                         if (onEnterPip != null) {
@@ -1146,6 +1145,7 @@ internal fun CinedorPlayerControlsOverlay(
             },
             onSelectStream = onSelectStream,
             onSelectCaption = onSelectCaption,
+            onOpenAddSubtitle = onOpenAddSubtitle,
             onDismiss = {
                 settingsDrawerOpen = false
                 interactionTick++

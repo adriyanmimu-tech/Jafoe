@@ -478,6 +478,7 @@ fun CinePulseVideoPlayer(
     onToggleFullscreen: () -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onOpenAddSubtitle: () -> Unit = {},
     onProgressUpdate: (positionMs: Long, durationMs: Long, force: Boolean) -> Unit,
     onStreamExhausted: (StreamOption, Int?) -> Boolean = { _, _ -> false },
     onRefreshStream: () -> Unit = {},
@@ -1030,6 +1031,7 @@ fun CinePulseVideoPlayer(
                     captionBypassed = false
                     onSelectCaption(track)
                 },
+                onOpenAddSubtitle = onOpenAddSubtitle,
                 onEnterPip = onEnterPip,
                 modifier = Modifier.fillMaxSize()
             )

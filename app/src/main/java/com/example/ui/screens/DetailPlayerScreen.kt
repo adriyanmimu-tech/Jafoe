@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ import com.example.data.model.MediaItem
 import com.example.data.model.StaffDetail
 import com.example.data.model.StreamOption
 import com.example.data.remote.CinePulseJsonParser
+import com.example.ui.components.AddSubtitleDialog
 import com.example.ui.components.ApiErrorOrKeyCard
 import com.example.ui.components.CinePulseVideoPlayer
 import com.example.ui.components.CinedorPosterImage
@@ -105,6 +107,8 @@ fun DetailPlayerScreen(
     onSelectEpisode: (season: Int, episode: Int) -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onAddSubtitleFile: (Uri, String, Boolean) -> Unit = { _, _, _ -> },
+    onAddSubtitleUrl: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onSelectDub: (DubOption) -> Unit = {},
     onDownloadStream: (StreamOption) -> Unit = {},
     onPlayOffline: (DownloadedMediaItem) -> Unit = {},
@@ -130,6 +134,7 @@ fun DetailPlayerScreen(
     var sportsChannelDropdownExpanded by remember { mutableStateOf(false) }
     var seasonSheetVisible by remember { mutableStateOf(false) }
     var downloadSheetVisible by remember { mutableStateOf(false) }
+    var addSubtitleDialogVisible by remember { mutableStateOf(false) }
     var selectedBottomTab by remember { mutableIntStateOf(0) }
 
     // Smooth orientation & immersive bar control without flicker on toggle
@@ -261,6 +266,7 @@ fun DetailPlayerScreen(
                     onToggleFullscreen = { isFullscreen = !isFullscreen },
                     onSelectStream = onSelectStream,
                     onSelectCaption = onSelectCaption,
+                    onOpenAddSubtitle = { addSubtitleDialogVisible = true },
                     onProgressUpdate = onProgressUpdate,
                     onStreamExhausted = onStreamExhausted,
                     onRefreshStream = onRetryStream,
@@ -419,6 +425,7 @@ fun DetailPlayerScreen(
                         onViewDownloads = onViewDownloads,
                         onRetryStream = onRetryStream,
                         onToggleSubtitlesPanel = { subtitlesExpanded = !subtitlesExpanded },
+                        onOpenAddSubtitle = { addSubtitleDialogVisible = true },
                         onOpenStaff = onOpenStaff
                     )
                 }
@@ -442,7 +449,8 @@ fun DetailPlayerScreen(
                         onToggleAllEpisodes = { allEpisodesExpanded = !allEpisodesExpanded },
                         onSelectEpisode = onSelectEpisode,
                         onSelectStream = onSelectStream,
-                        onSelectCaption = onSelectCaption
+                        onSelectCaption = onSelectCaption,
+                        onOpenAddSubtitle = { addSubtitleDialogVisible = true }
                     )
                 }
 
@@ -629,6 +637,14 @@ fun DetailPlayerScreen(
             staffState = staffState,
             onOpenRelated = onOpenRelated,
             onDismiss = onCloseStaff
+        )
+    }
+
+    if (addSubtitleDialogVisible) {
+        AddSubtitleDialog(
+            onAddSubtitleFile = onAddSubtitleFile,
+            onAddSubtitleUrl = onAddSubtitleUrl,
+            onDismiss = { addSubtitleDialogVisible = false }
         )
     }
 }

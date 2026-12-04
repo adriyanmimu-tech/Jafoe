@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -35,7 +36,9 @@ import com.example.data.remote.MovieBoxDirectClient
 import com.example.data.remote.RemoteConfigRepository
 import com.example.data.remote.YouTubeFeedClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -1714,6 +1717,125 @@ class CinePulseViewModel(
     fun selectCaptionTrack(track: CaptionTrack?) {
         userDisabledCaptionForSession = (track == null)
         _detailState.update { it.copy(selectedCaption = track) }
+    }
+
+    fun addCustomSubtitleFile(
+        context: Context,
+        uri: Uri,
+        displayName: String,
+        translateToBangla: Boolean
+    ) {
+        val current = _detailState.value
+        val item = current.selectedItem ?: return
+        val season = current.selectedSeason
+        val episode = current.selectedEpisode
+        userDisabledCaptionForSession = false
+        emitToast(if (translateToBangla) "Adding & preparing বাংলা subtitle…" else "Adding subtitle file…")
+
+        viewModelScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                runCatching {
+                    val subDir = File(context.cacheDir, "subs_custom").apply { mkdirs() }
+                    val ext = displayName.substringAfterLast('.', "").lowercase()
+                        .takeIf { it in setOf("srt", "vtt", "ass", "ssa") } ?: "srt"
+                    val safeStem = displayName.substringBeforeLast('.').ifBlank { "custom" }
+                        .replace(Regex("[^A-Za-z0-9._-]"), "_").take(36)
+                    val out = File(subDir, "${System.currentTimeMillis()}_${safeStem}.$ext")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@runCatching null
+                    if (out.length() > 0L) out else null
+                }.getOrNull()
+            }
+
+            if (savedFile == null) {
+                emitToast("Could not read subtitle file")
+                return@launch
+            }
+
+            val baseLabel = displayName.substringBeforeLast('.').ifBlank { "Custom" }.take(24)
+            val rawTrack = CaptionTrack(
+                id = "custom_${System.currentTimeMillis()}",
+                language = if (translateToBangla) "en" else "bn",
+                label = baseLabel,
+                url = Uri.fromFile(savedFile).toString()
+            )
+            attachCustomTrackAndMaybeTranslate(
+                item = item,
+                season = season,
+                episode = episode,
+                rawTrack = rawTrack,
+                translateToBangla = translateToBangla,
+                cacheDir = context.cacheDir
+            )
+        }
+    }
+
+    fun addCustomSubtitleUrl(
+        url: String,
+        label: String,
+        translateToBangla: Boolean
+    ) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) {
+            emitToast("Enter a valid subtitle link")
+            return
+        }
+        val current = _detailState.value
+        val item = current.selectedItem ?: return
+        userDisabledCaptionForSession = false
+        val rawTrack = CaptionTrack(
+            id = "custom_url_${System.currentTimeMillis()}",
+            language = "en",
+            label = label.ifBlank { "Custom" }.take(24),
+            url = cleanUrl
+        )
+        viewModelScope.launch {
+            attachCustomTrackAndMaybeTranslate(
+                item = item,
+                season = current.selectedSeason,
+                episode = current.selectedEpisode,
+                rawTrack = rawTrack,
+                translateToBangla = translateToBangla,
+                cacheDir = null
+            )
+        }
+    }
+
+    private suspend fun attachCustomTrackAndMaybeTranslate(
+        item: MediaItem,
+        season: Int,
+        episode: Int,
+        rawTrack: CaptionTrack,
+        translateToBangla: Boolean,
+        cacheDir: File?
+    ) {
+        _detailState.update { cur ->
+            if (cur.selectedItem?.id != item.id) return@update cur
+            val merged = (listOf(rawTrack) + cur.captions).distinctBy { it.url }
+            cur.copy(captions = merged, selectedCaption = rawTrack)
+        }
+
+        if (translateToBangla && cacheDir != null) {
+            val translated = runCatching {
+                BanglaSubtitleEngine.ensureBanglaSubtitle(
+                    cacheDir = cacheDir,
+                    captions = listOf(rawTrack),
+                    mediaTitle = item.title,
+                    season = season,
+                    episode = episode
+                )
+            }.getOrDefault(listOf(rawTrack))
+            val bnTrack = BanglaSubtitleEngine.pickPreferredBanglaTrack(translated) ?: rawTrack
+            _detailState.update { cur ->
+                if (cur.selectedItem?.id != item.id) return@update cur
+                val merged = BanglaSubtitleEngine.orderCaptionsWithBengaliFirst(translated + cur.captions)
+                cur.copy(captions = merged, selectedCaption = bnTrack)
+            }
+            emitToast("Subtitle ready: ${bnTrack.label}")
+        } else {
+            emitToast("Subtitle ready: ${rawTrack.label}")
+        }
     }
 
     fun openStaff(member: CastMember) {

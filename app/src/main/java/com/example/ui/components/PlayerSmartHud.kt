@@ -440,6 +440,7 @@ internal fun SmartPlayerSettingsDrawer(
     onSelectSleepTimer: (Int) -> Unit,
     onSelectStream: (StreamOption) -> Unit,
     onSelectCaption: (CaptionTrack?) -> Unit,
+    onOpenAddSubtitle: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -706,31 +707,39 @@ internal fun SmartPlayerSettingsDrawer(
                             }
                         }
 
-                        // 4. Subtitles
-                        if (captions.isNotEmpty()) {
-                            SettingsSectionHeader(
-                                icon = CinedorIcons.ClosedCaption,
-                                title = "Subtitles",
-                                badge = selectedCaption?.label ?: "Off"
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                contentPadding = PaddingValues(end = 4.dp)
-                            ) {
-                                item {
-                                    SmartSettingPill(
-                                        text = "Off",
-                                        selected = selectedCaption == null,
-                                        onClick = { onSelectCaption(null) }
-                                    )
-                                }
-                                items(captions, key = { it.url }) { track ->
-                                    SmartSettingPill(
-                                        text = track.label,
-                                        selected = selectedCaption?.url == track.url,
-                                        onClick = { onSelectCaption(track) }
-                                    )
-                                }
+                        // 4. Subtitles (always accessible so user can attach custom .srt/.vtt files or URLs)
+                        SettingsSectionHeader(
+                            icon = CinedorIcons.ClosedCaption,
+                            title = "Subtitles",
+                            badge = selectedCaption?.label ?: "Off"
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            item {
+                                SmartSettingPill(
+                                    text = "+ Add",
+                                    selected = false,
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenAddSubtitle()
+                                    }
+                                )
+                            }
+                            item {
+                                SmartSettingPill(
+                                    text = "Off",
+                                    selected = selectedCaption == null,
+                                    onClick = { onSelectCaption(null) }
+                                )
+                            }
+                            items(captions, key = { it.url }) { track ->
+                                SmartSettingPill(
+                                    text = track.label,
+                                    selected = selectedCaption?.url == track.url,
+                                    onClick = { onSelectCaption(track) }
+                                )
                             }
                         }
 

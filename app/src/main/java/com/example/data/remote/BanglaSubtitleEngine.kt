@@ -120,6 +120,20 @@ object BanglaSubtitleEngine {
         val rawSubtitle = runCatching { downloadText(sourceTrack.url) }.getOrNull().orEmpty()
         if (rawSubtitle.isBlank()) return@withContext ordered
 
+        // If the attached/custom subtitle file already contains Bengali script, keep it directly as native Bangla
+        val bengaliCharCount = Regex("[\u0980-\u09FF]").findAll(rawSubtitle.take(3000)).count()
+        if (bengaliCharCount >= 5) {
+            val nativeBn = sourceTrack.copy(
+                language = "bn",
+                label = if ("বাংলা" in sourceTrack.label || "bn" in sourceTrack.label.lowercase()) {
+                    sourceTrack.label
+                } else {
+                    "বাংলা • ${sourceTrack.label}".take(28)
+                }
+            )
+            return@withContext listOf(nativeBn) + ordered.filterNot { it.url == sourceTrack.url }
+        }
+
         val cues = parseSubtitleCues(rawSubtitle)
         if (cues.isEmpty()) return@withContext ordered
 

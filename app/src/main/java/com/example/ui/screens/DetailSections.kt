@@ -112,6 +112,7 @@ internal fun DetailHeaderMetaSection(
     onViewDownloads: () -> Unit,
     onRetryStream: () -> Unit,
     onToggleSubtitlesPanel: () -> Unit,
+    onOpenAddSubtitle: () -> Unit = {},
     onOpenStaff: (CastMember) -> Unit
 ) {
     val isDownloadDone = currentDownloadRecord?.status == DownloadStatus.COMPLETED &&
@@ -348,7 +349,7 @@ internal fun DetailHeaderMetaSection(
                     )
                 }
             }
-            if (captions.isNotEmpty()) {
+            if (!isYouTubeItem) {
                 item {
                     DetailActionPill(
                         icon = CinedorIcons.ClosedCaption,
@@ -382,7 +383,8 @@ internal fun DetailResourcesSection(
     onToggleAllEpisodes: () -> Unit,
     onSelectEpisode: (Int, Int) -> Unit,
     onSelectStream: (StreamOption) -> Unit,
-    onSelectCaption: (CaptionTrack?) -> Unit
+    onSelectCaption: (CaptionTrack?) -> Unit,
+    onOpenAddSubtitle: () -> Unit = {}
 ) {
     val seasons = detail?.seasons.orEmpty()
     val currentSeason = seasons.firstOrNull { it.seasonNumber == state.selectedSeason }
@@ -521,11 +523,23 @@ internal fun DetailResourcesSection(
             }
         }
 
-        AnimatedVisibility(visible = subtitlesExpanded && state.captions.isNotEmpty()) {
+        val isYouTubeItem = item.source.equals("youtube", ignoreCase = true) || item.id.startsWith("yt_")
+        AnimatedVisibility(visible = subtitlesExpanded && !isYouTubeItem) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 10.dp)
             ) {
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenAddSubtitle,
+                        label = { Text("+ Add Subtitle", style = MaterialTheme.typography.labelMedium) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = CinemaTintedSurface,
+                            labelColor = CinemaPeach
+                        )
+                    )
+                }
                 item {
                     FilterChip(
                         selected = state.selectedCaption == null,

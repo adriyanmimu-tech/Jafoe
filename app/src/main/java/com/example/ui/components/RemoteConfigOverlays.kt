@@ -159,7 +159,7 @@ fun RemoteNoticeBanner(
                 Icon(
                     imageVector = CinedorIcons.Campaign,
                     contentDescription = null,
-                    tint = ObsidianBackground,
+                    tint = TextPrimary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -264,7 +264,7 @@ fun RemoteUpdateDialog(
                     Icon(
                         imageVector = CinedorIcons.SystemUpdate,
                         contentDescription = null,
-                        tint = ObsidianBackground,
+                        tint = TextPrimary,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -600,7 +600,7 @@ fun SecretControlBottomSheet(
                         Icon(
                             imageVector = CinedorIcons.Tune,
                             contentDescription = null,
-                            tint = ObsidianBackground,
+                            tint = TextPrimary,
                             modifier = Modifier.size(21.dp)
                         )
                     }

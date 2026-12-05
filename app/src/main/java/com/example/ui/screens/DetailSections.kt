@@ -1081,51 +1081,51 @@ internal fun FloatingDownloadCta(
                     Icon(
                         imageVector = CinedorIcons.OfflinePin,
                         contentDescription = "Offline saved",
-                        tint = ObsidianBackground,
+                        tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = "Offline Mode",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
                 floatingIsDownloading -> {
                     CircularProgressIndicator(
-                        color = ObsidianBackground,
+                        color = TextPrimary,
                         strokeWidth = 2.2.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = "Downloading ${currentDownloadRecord?.progressPercent ?: 0}%",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
                 floatingIsCompleted -> {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Play offline",
-                        tint = ObsidianBackground,
+                        tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = "Play Offline",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
                 else -> {
                     Icon(
                         imageVector = CinedorIcons.DownloadForOffline,
                         contentDescription = "Download video",
-                        tint = ObsidianBackground,
+                        tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = stringResource(R.string.detail_download),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
             }

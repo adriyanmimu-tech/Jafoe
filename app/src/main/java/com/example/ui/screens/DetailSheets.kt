@@ -493,7 +493,7 @@ internal fun DownloadQualitySheet(
                                 Text(
                                     text = "Refresh Stream",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = ObsidianBackground
+                                    color = TextPrimary
                                 )
                             }
                         }

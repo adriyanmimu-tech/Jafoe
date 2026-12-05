@@ -951,13 +951,13 @@ fun ApiErrorOrKeyCard(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
-                        tint = ObsidianBackground,
+                        tint = TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = stringResource(R.string.retry),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
             }

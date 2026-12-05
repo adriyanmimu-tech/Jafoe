@@ -420,7 +420,7 @@ private fun ShortsDiscoveryHub(
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "Play ${reel.title}",
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
@@ -564,7 +564,7 @@ private fun ShortsDiscoveryHub(
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "Play ${reel.title}",
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

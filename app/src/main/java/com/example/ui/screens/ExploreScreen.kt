@@ -403,7 +403,7 @@ fun ExploreScreen(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.search_action),
-                            tint = ObsidianBackground,
+                            tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1352,7 +1352,7 @@ fun ExploreScreen(
                     Text(
                         text = "Apply Filters",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
             }

@@ -267,13 +267,13 @@ fun AddSubtitleDialog(
                                 Icon(
                                     imageVector = CinedorIcons.FolderCopy,
                                     contentDescription = null,
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "Select File (.SRT / .VTT / .ASS)",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = ObsidianBackground
+                                    color = TextPrimary
                                 )
                             }
                         }
@@ -475,13 +475,13 @@ fun AddSubtitleDialog(
                                 Icon(
                                     imageVector = CinedorIcons.Translate,
                                     contentDescription = null,
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(17.dp)
                                 )
                                 Text(
                                     text = if (translateToBangla) "বাংলা সাবটাইটেল তৈরি করুন" else "Load Dialogue Subtitle",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = ObsidianBackground
+                                    color = TextPrimary
                                 )
                             }
                         }

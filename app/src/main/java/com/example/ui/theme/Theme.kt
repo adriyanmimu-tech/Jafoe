@@ -11,11 +11,11 @@ private val ColorAlphaOutline = ObsidianBorder.copy(alpha = 0.72f)
 
 private val CinePulseDarkColorScheme = darkColorScheme(
     primary = CinemaCoral,
-    onPrimary = ObsidianBackground,
+    onPrimary = TextPrimary,
     primaryContainer = CinemaTintedSurface,
     onPrimaryContainer = CinemaPeach,
-    secondary = CinemaGold,
-    onSecondary = ObsidianBackground,
+    secondary = CinemaAmber,
+    onSecondary = TextPrimary,
     secondaryContainer = CinemaGoldContainer,
     onSecondaryContainer = CinemaGold,
     tertiary = LiveEmerald,
@@ -36,7 +36,7 @@ private val CinePulseDarkColorScheme = darkColorScheme(
     outline = ObsidianBorder,
     outlineVariant = ColorAlphaOutline,
     error = ErrorRed,
-    onError = ObsidianBackground,
+    onError = TextPrimary,
     errorContainer = ErrorContainer,
     onErrorContainer = TextPrimary
 )

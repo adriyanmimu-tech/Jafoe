@@ -343,9 +343,9 @@ fun DetailPlayerScreen(
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = ObsidianBackground)
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = TextPrimary)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Load Stream", style = MaterialTheme.typography.labelLarge, color = ObsidianBackground)
+                                    Text("Load Stream", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
                                 }
                             }
                         }

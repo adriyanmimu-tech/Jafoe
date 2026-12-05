@@ -221,14 +221,26 @@ fun DownloadsScreen(
                 val totalCapacity = (usedBytes + availableStorageBytes).coerceAtLeast(1L)
                 val usedRatio = (usedBytes.toFloat() / totalCapacity.toFloat()).coerceIn(0.02f, 1f)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = ObsidianCard,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .border(0.8.dp, GlassSoftRim, RoundedCornerShape(16.dp))
+                        .border(0.9.dp, GlassSoftRim, RoundedCornerShape(18.dp))
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        CinemaTintedSurface.copy(alpha = 0.48f),
+                                        ObsidianCard,
+                                        ObsidianSurface
+                                    )
+                                )
+                            )
+                            .padding(16.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -236,19 +248,19 @@ fun DownloadsScreen(
                         ) {
                             Text(
                                 text = "Vault Storage Used",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = TextSecondary
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
                             )
                             Text(
                                 text = "${formatBytesDisplay(usedBytes)} • ${downloads.size} items",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LiveEmerald
+                                color = CinemaPeach
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         LinearProgressIndicator(
                             progress = { usedRatio },
-                            color = LiveEmerald,
+                            color = CinemaCoral,
                             trackColor = ObsidianSurfaceVariant,
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
@@ -356,7 +368,7 @@ fun DownloadsScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.5.sp
                                 ),
-                                color = ObsidianBackground
+                                color = TextPrimary
                             )
                         }
                     }

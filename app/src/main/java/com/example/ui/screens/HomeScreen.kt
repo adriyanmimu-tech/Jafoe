@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -634,7 +633,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            item(key = "moviebox_categories_strip") {
+                                item(key = "moviebox_categories_strip") {
                                 SectionHeaderRow(title = stringResource(R.string.browse_genres))
                                 Spacer(modifier = Modifier.height(12.dp))
                                 LazyRow(
@@ -645,7 +644,7 @@ fun HomeScreen(
                                         CategoryBannerChip(
                                             label = "Explore All",
                                             previewImageUrl = genrePreviews.getOrNull(0),
-                                            accentColors = listOf(Color(0xFF2B1A16), Color(0xFF16131B)),
+                                            accentColors = listOf(Color(0xFF3A1228), Color(0xFF141122)),
                                             onClick = onOpenSearch
                                         )
                                     }
@@ -653,31 +652,47 @@ fun HomeScreen(
                                         CategoryBannerChip(
                                             label = "Blockbusters",
                                             previewImageUrl = genrePreviews.getOrNull(1),
-                                            accentColors = listOf(Color(0xFF472017), Color(0xFF21161C)),
+                                            accentColors = listOf(Color(0xFF421633), Color(0xFF181124)),
                                             onClick = { onSelectTab("Movies") }
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
-                                            label = "Asian Dramas",
+                                            label = "Bangla Natok",
                                             previewImageUrl = genrePreviews.getOrNull(2),
-                                            accentColors = listOf(Color(0xFF3A1A26), Color(0xFF1B1524)),
+                                            accentColors = listOf(Color(0xFF2B1845), Color(0xFF131326)),
+                                            onClick = { onSelectTab("Natok") }
+                                        )
+                                    }
+                                    item {
+                                        CategoryBannerChip(
+                                            label = "Songs & Music",
+                                            previewImageUrl = genrePreviews.getOrNull(3),
+                                            accentColors = listOf(Color(0xFF47152D), Color(0xFF191224)),
+                                            onClick = { onSelectTab("Music") }
+                                        )
+                                    }
+                                    item {
+                                        CategoryBannerChip(
+                                            label = "Asian Dramas",
+                                            previewImageUrl = genrePreviews.getOrNull(4),
+                                            accentColors = listOf(Color(0xFF2E163B), Color(0xFF141322)),
                                             onClick = { onSelectTab("Dramas") }
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
                                             label = "Top Anime",
-                                            previewImageUrl = genrePreviews.getOrNull(3),
-                                            accentColors = listOf(Color(0xFF1A2840), Color(0xFF141828)),
+                                            previewImageUrl = genrePreviews.getOrNull(5),
+                                            accentColors = listOf(Color(0xFF182447), Color(0xFF111526)),
                                             onClick = { onSelectTab("Anime") }
                                         )
                                     }
                                     item {
                                         CategoryBannerChip(
                                             label = "Binge Series",
-                                            previewImageUrl = genrePreviews.getOrNull(4),
-                                            accentColors = listOf(Color(0xFF132D2A), Color(0xFF121822)),
+                                            previewImageUrl = genrePreviews.getOrNull(6),
+                                            accentColors = listOf(Color(0xFF122E2C), Color(0xFF111622)),
                                             onClick = { onSelectTab("Series") }
                                         )
                                     }
@@ -976,7 +991,7 @@ private fun FloatingHomeTopBar(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 11.sp
                             ),
-                            color = ObsidianBackground
+                            color = TextPrimary
                         )
                     }
                 }
@@ -993,27 +1008,19 @@ private fun FloatingHomeTopBar(
             items(HomeTopTabs) { (tabKey, labelRes) ->
                 val selected = selectedTab == tabKey
                 val label = stringResource(labelRes)
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) {
-                        TextPrimary
-                    } else if (isScrolled) {
-                        ObsidianCard.copy(alpha = 0.92f)
-                    } else {
-                        ObsidianSurfaceVariant.copy(alpha = 0.68f)
-                    },
-                    label = "tab_bg_$tabKey"
-                )
-                val labelColor by animateColorAsState(
-                    targetValue = if (selected) ObsidianBackground else TextPrimary.copy(alpha = 0.88f),
-                    label = "tab_fg_$tabKey"
-                )
+                val pillBrush = if (selected) {
+                    Brush.horizontalGradient(CinemaGradientColors)
+                } else {
+                    val base = if (isScrolled) ObsidianCard.copy(alpha = 0.92f) else ObsidianSurfaceVariant.copy(alpha = 0.70f)
+                    Brush.horizontalGradient(listOf(base, base))
+                }
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(pillBg)
+                        .background(pillBrush)
                         .border(
-                            width = 0.8.dp,
-                            color = if (selected) TextPrimary else GlassSoftRim,
+                            width = 0.85.dp,
+                            color = if (selected) CinemaCoral.copy(alpha = 0.65f) else GlassSoftRim,
                             shape = CircleShape
                         )
                         .clickable { onSelectTab(tabKey) }
@@ -1027,7 +1034,7 @@ private fun FloatingHomeTopBar(
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                             fontSize = 13.sp
                         ),
-                        color = labelColor
+                        color = TextPrimary.copy(alpha = if (selected) 1f else 0.86f)
                     )
                 }
             }

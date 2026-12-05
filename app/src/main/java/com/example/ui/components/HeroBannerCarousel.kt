@@ -53,7 +53,7 @@ import coil.size.Precision
 import com.example.R
 import com.example.data.local.sanitizeLocalDocId
 import com.example.data.model.MediaItem
-import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.CinemaCoral
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CinemaGradientColors
@@ -67,10 +67,10 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 /**
- * Full-Bleed Cinema Hero Carousel:
- * - Atmospheric OLED top & bottom scrims for crisp floating header & typography contrast
- * - Pauses auto-advance whenever the user is actively dragging/swiping
- * - Solar Coral-Amber gradient Play Now CTA + Frosted Glass Watchlist toggle
+ * Full-Bleed Velvet Aurora Studio Hero Carousel:
+ * - Tall 472dp theatrical showcase extending smoothly behind the status bar & header
+ * - Multi-stop Midnight OLED + Aurora radial ambient scrim for studio typography contrast
+ * - Luminous Aurora Crimson-Violet Play Now CTA + Frosted My List pill
  */
 @Composable
 fun HeroBannerCarousel(
@@ -122,7 +122,7 @@ fun HeroBannerCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(452.dp)
+            .height(472.dp)
     ) {
         HorizontalPager(
             state = pagerState,
@@ -146,37 +146,38 @@ fun HeroBannerCarousel(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Top header legibility veil + deep Obsidian bottom fade
+                // Cinematic multi-stop vignette + top header contrast veil
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0.0f to ObsidianBackground.copy(alpha = 0.86f),
-                                    0.22f to ObsidianBackground.copy(alpha = 0.28f),
-                                    0.48f to Color.Transparent,
-                                    0.72f to ObsidianBackground.copy(alpha = 0.74f),
-                                    0.92f to ObsidianBackground.copy(alpha = 0.96f),
+                                    0.0f to ObsidianBackground.copy(alpha = 0.88f),
+                                    0.24f to ObsidianBackground.copy(alpha = 0.25f),
+                                    0.46f to Color.Transparent,
+                                    0.70f to ObsidianBackground.copy(alpha = 0.72f),
+                                    0.90f to ObsidianBackground.copy(alpha = 0.96f),
                                     1.0f to ObsidianBackground
                                 )
                             )
                         )
                 )
 
-                // Subtle projector aura behind bottom typography
+                // Ambient Velvet Aurora glow behind headline
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
+                        .height(210.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    CinemaCoral.copy(alpha = 0.14f),
+                                    AuroraViolet.copy(alpha = 0.16f),
+                                    CinemaCoral.copy(alpha = 0.10f),
                                     Color.Transparent
                                 ),
-                                radius = 580f
+                                radius = 640f
                             )
                         )
                 )
@@ -187,40 +188,48 @@ fun HeroBannerCarousel(
                         .fillMaxWidth()
                         .padding(start = 18.dp, end = 18.dp, bottom = 30.dp)
                 ) {
-                    // Metadata row
+                    // Studio Metadata Row
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(CinemaTintedSurface)
-                                .border(0.75.dp, CinemaCoral.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .clip(CircleShape)
+                                .background(CinemaTintedSurface.copy(alpha = 0.92f))
+                                .border(0.75.dp, CinemaCoral.copy(alpha = 0.65f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 3.5.dp)
                         ) {
                             Text(
                                 text = item.mediaType.label.uppercase(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp
                                 ),
                                 color = CinemaPeach
                             )
                         }
 
                         if (item.rating.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(GlassPillSurface)
+                                    .border(0.6.dp, GlassHairline, CircleShape)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Star,
                                     contentDescription = null,
                                     tint = CinemaGold,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = item.rating,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = TextPrimary
                                 )
                             }
@@ -242,15 +251,15 @@ fun HeroBannerCarousel(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 27.sp,
-                            lineHeight = 32.sp,
-                            letterSpacing = (-0.4).sp
+                            fontSize = 28.sp,
+                            lineHeight = 33.sp,
+                            letterSpacing = (-0.5).sp
                         ),
                         color = TextPrimary,
                         maxLines = 2,
@@ -258,17 +267,17 @@ fun HeroBannerCarousel(
                     )
 
                     if (item.description.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = item.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary.copy(alpha = 0.88f),
+                            color = TextSecondary.copy(alpha = 0.90f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -278,15 +287,16 @@ fun HeroBannerCarousel(
                             modifier = Modifier
                                 .height(46.dp)
                                 .shadow(
-                                    elevation = 14.dp,
+                                    elevation = 16.dp,
                                     shape = CircleShape,
-                                    ambientColor = CinemaCoral.copy(alpha = 0.45f),
-                                    spotColor = CinemaAmber.copy(alpha = 0.35f)
+                                    ambientColor = CinemaCoral.copy(alpha = 0.50f),
+                                    spotColor = AuroraViolet.copy(alpha = 0.45f)
                                 )
                                 .clip(CircleShape)
                                 .background(Brush.horizontalGradient(CinemaGradientColors))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                                 .clickable { onPlayClick(item) }
-                                .padding(horizontal = 20.dp)
+                                .padding(horizontal = 22.dp)
                                 .testTag("hero_play_button"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -297,7 +307,7 @@ fun HeroBannerCarousel(
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
@@ -306,7 +316,7 @@ fun HeroBannerCarousel(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.sp
                                     ),
-                                    color = ObsidianBackground
+                                    color = TextPrimary
                                 )
                             }
                         }
@@ -347,7 +357,7 @@ fun HeroBannerCarousel(
             }
         }
 
-        // Animated capsule pagination dots
+        // Animated capsule pagination pills
         if (banners.size > 1) {
             Row(
                 modifier = Modifier
@@ -359,7 +369,7 @@ fun HeroBannerCarousel(
                 repeat(banners.size) { index ->
                     val active = pagerState.currentPage == index
                     val dotWidth by animateDpAsState(
-                        targetValue = if (active) 20.dp else 6.dp,
+                        targetValue = if (active) 22.dp else 6.dp,
                         label = "hero_dot_width_$index"
                     )
                     Box(

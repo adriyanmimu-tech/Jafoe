@@ -166,12 +166,22 @@ fun LibraryProfileScreen(
         // Profile Hero Card + 3 Quick-Stat Tiles
         item(key = "me_top_brand") {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = ObsidianCard,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .border(0.9.dp, GlassSoftRim, RoundedCornerShape(22.dp))
+                    .border(
+                        width = 0.95.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                CinemaCoral.copy(alpha = 0.45f),
+                                GlassSoftRim,
+                                Color.White.copy(alpha = 0.06f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(24.dp)
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -179,13 +189,13 @@ fun LibraryProfileScreen(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    CinemaTintedSurface.copy(alpha = 0.68f),
+                                    CinemaTintedSurface.copy(alpha = 0.85f),
                                     ObsidianCard,
                                     ObsidianSurface
                                 )
                             )
                         )
-                        .padding(16.dp)
+                        .padding(18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

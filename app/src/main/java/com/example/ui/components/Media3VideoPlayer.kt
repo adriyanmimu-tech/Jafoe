@@ -1094,14 +1094,14 @@ fun CinePulseVideoPlayer(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = if (needsFreshLink) "Refresh stream" else "Retry playback",
-                                    tint = ObsidianBackground,
+                                    tint = TextPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (needsFreshLink) "Refresh Stream" else "Retry",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = ObsidianBackground
+                                    color = TextPrimary
                                 )
                             }
                         }
@@ -1338,7 +1338,7 @@ fun CinePulseVideoPlayer(
                     Text(
                         text = "Play Now",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianBackground
+                        color = TextPrimary
                     )
                 }
                 Text(
